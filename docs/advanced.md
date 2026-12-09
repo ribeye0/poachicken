@@ -139,7 +139,7 @@ python scripts/smoke_batch.py build/bin/poachicken-cli
 
 1. 在 `VERSION` 填入新的三段數字版本（例如 `0.1.1`），再建置 GUI、CPU 與 Vulkan 工作程序及兩個完整免安裝包。更新助手預設查詢 `ribeye0/poachicken`。若使用獨立的發行倉庫，從第一版開始就在打包時加上 `--release-repo OWNER/REPO`。
 2. 以發行私鑰分別簽署兩個完整包。私鑰由維護者離線保管，更新助手內嵌 `updater/release-public.pem` 驗證簽章。以 Windows 包為例，執行 `python scripts/sign_update.py dist/poachicken-windows-x64.zip --key /path/to/ed25519.pem`。Linux 包使用相同指令並換成對應的 tar.gz。
-3. 在發行倉庫建立與版本一致的正式 Release（例如 `v0.1.1`），將兩個完整包和同次產生的兩份 `.update.json` 加入 Assets，再發布為 Latest。手動覆蓋用的小包可另行附上。程式內更新選用完整包，使 Qt、FFmpeg 及其他執行元件一併更新。
+3. 在發行倉庫建立與版本一致的正式 Release（例如 `v0.1.1`），將 Windows 和 Linux 完整包加入 Assets，再發布為 Latest。首版 v0.1.0 僅提供這兩個包。日後若要讓已下載的 v0.1.0 從介面升級，該版本的更新助手會從目標 Release 的 Assets 讀取對應平台的 `.update.json` 簽章資料。程式內更新選用完整包，使 Qt、FFmpeg 及其他執行元件一併更新。
 
 公開 Release 可匿名檢查。私有測試倉庫需要有讀取權限，可在啟動程式的環境提供 `POACHICKEN_GITHUB_TOKEN`，助手只向 GitHub API 提交憑證。一般使用者發行版宜使用可匿名讀取的 Release。
 

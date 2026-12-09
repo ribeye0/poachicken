@@ -153,11 +153,6 @@ def make_package(a):
             copy(license_file, stage / "licenses" / license_file.name)
         out = Path(tmp) / archive_name
         if win:
-            update = Path(tmp) / f"{label}-update.zip"
-            with zipfile.ZipFile(update, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
-                z.write(package / "poachicken.exe", "poachicken.exe")
-                for name in ("poachicken.exe", "poachicken-cli.exe", "poachicken-cli-cpu.exe", "poachicken-update.exe", "VERSION"):
-                    z.write(stage / name, (stage / name).relative_to(package))
             with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
                 for file in sorted(package.rglob("*")):
                     if file.is_file() or file == package / "models":
@@ -166,8 +161,6 @@ def make_package(a):
             with tarfile.open(out, "w:gz", compresslevel=1) as tar:
                 tar.add(package, arcname=label)
         os.replace(out, a.out / archive_name)
-        if win:
-            os.replace(update, a.out / update.name)
 
 
 if __name__ == "__main__":
