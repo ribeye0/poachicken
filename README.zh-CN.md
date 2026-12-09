@@ -4,7 +4,9 @@
 
 <h1 align="center">Poachicken 白斩鸡</h1>
 
-[繁體中文](README.md) · **简体中文**
+<p align="center">
+    <a href="README.md">繁體中文</a> · <strong>简体中文</strong>
+</p>
 
 Poachicken 使用“海南鸡饭”Whisper 模型，能直接把日语音频翻译成中文字幕，也可以选用 efwkjn/whisper-ja-760M 转录日文原文。将音频、视频或整个作品文件夹拖入窗口，或在窗口中选择文件或文件夹，即可生成 VTT、SRT 或 LRC 字幕。
 
