@@ -108,13 +108,24 @@ def main():
         assert edited.read_text(encoding="utf-8") == "手動校訂"
         assert (shared / "訪談 (3).vtt").is_file()
         assert batch("--redo")[-1]["completed"] == 2
+        # Selecting two individual files must not process their unselected sibling.
+        first, second = [albums / name / "訪談.mp4" for name in ("A", "B")]
+        shutil.copyfile(sample, albums / "A" / "未選.mp4")
+        selection = [second, first, second]
+        selected = subprocess.check_output([cli, *selection], encoding="utf-8", stderr=subprocess.PIPE)
+        assert json.loads(selected.splitlines()[-1])["completed"] == 2
+        assert set(albums.rglob("*.vtt")) == {first.with_suffix(".vtt"), second.with_suffix(".vtt")}
+        manifest = root / "選取清單.json"
+        manifest.write_text(json.dumps([str(first), str(second)], ensure_ascii=False), encoding="utf-8")
+        resumed = subprocess.check_output([cli, "--input-list", manifest], encoding="utf-8", stderr=subprocess.PIPE)
+        assert json.loads(resumed.splitlines()[-1])["reused"] == 2
         if os.name == "posix" and os.geteuid() != 0:
             blocked = albums / "B"
             previous_mode = blocked.stat().st_mode
             blocked.chmod(0o555)
             try:
                 for source in (albums, blocked / "訪談.mp4"):
-                    result = subprocess.run([cli, source], capture_output=True, encoding="utf-8", timeout=30)
+                    result = subprocess.run([cli, "--redo", source], capture_output=True, encoding="utf-8", timeout=30)
                     events = [json.loads(line) for line in result.stdout.splitlines()]
                     assert result.returncode == 1 and events[-1].get("code") == "output-unwritable", events
                     assert Path(events[-1]["directory"]) == blocked

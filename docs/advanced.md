@@ -32,6 +32,7 @@ build/bin/poachicken-cli --task transcribe --download-model
 build/bin/poachicken-cli --download-model --download-source modelscope
 build/bin/poachicken-cli --task transcribe --format vtt,srt "/path/to/media-folder"
 build/bin/poachicken-cli --devices
+build/bin/poachicken-cli --format vtt "訪談 01.mp3" "訪談 03.mp3"
 build/bin/poachicken-cli --precision f16 samples/barcelona.mp4
 build/bin/poachicken-cli --mode quality "/path/to/media-folder"
 build/bin/poachicken-cli --mode speed samples/barcelona.mp4
@@ -132,4 +133,14 @@ python scripts/smoke_batch.py build/bin/poachicken-cli
 
 ## 重建免安裝壓縮包
 
-先建置桌面目標 `poachicken`，再執行 `python3 scripts/package_portable.py --help` 查看打包輸入。打包階段使用 Python 3.11 以上；使用者執行發行包無需 Python。Linux 在 Ubuntu 24.04 x86-64 建置環境執行打包工具，使用 `ldd` 收集相依庫並以 `patchelf` 設定相對搜尋路徑。Windows 可從 Linux 交叉打包，用 GNU `objdump` 收集 PE 相依 DLL。`--compiler-bin` 應指向實際編譯程式的 GCC runtime，而 `--dll-dir` 指向與 Qt 相符的 MSYS2 mingw64/bin。兩版使用 FFmpeg-Builds 的 LGPL 靜態版（含 bin/ 和 LICENSE.txt）、OpenCC 的 s2tw 設定及配套字典、Noto Sans CJK Regular TTC。壓縮包不含 Whisper 權重。壓縮檔測試應先解壓至獨立目錄，以新的使用者設定啟動，並檢查中文路徑、首次下載與快取後的離線啟動、資料夾拖放以及 CPU 回退。
+先建置桌面目標 `poachicken`，再執行 `python3 scripts/package_portable.py --help` 查看打包輸入。打包階段使用 Python 3.11 以上與 Go 1.22 以上（編譯獨立更新助手）；使用者執行發行包無需 Python。Linux 在 Ubuntu 24.04 x86-64 建置環境執行打包工具，使用 `ldd` 收集相依庫並以 `patchelf` 設定相對搜尋路徑。Windows 可從 Linux 交叉打包，用 GNU `objdump` 收集 PE 相依 DLL。`--compiler-bin` 應指向實際編譯程式的 GCC runtime，而 `--dll-dir` 指向與 Qt 相符的 MSYS2 mingw64/bin。兩版使用 FFmpeg-Builds 的 LGPL 靜態版（含 bin/ 和 LICENSE.txt）、OpenCC 的 s2tw 設定及配套字典、Noto Sans CJK Regular TTC。壓縮包不含 Whisper 權重。壓縮檔測試應先解壓至獨立目錄，以新的使用者設定啟動，並檢查中文路徑、首次下載與快取後的離線啟動、資料夾拖放以及 CPU 回退。
+
+### 發布可由介面安裝的更新
+
+1. 在 `VERSION` 填入新的三段數字版本（例如 `0.1.1`），再建置 GUI、CPU 與 Vulkan 工作程序及兩個完整免安裝包。更新助手預設查詢 `ribeye0/poachicken`。若使用獨立的發行倉庫，從第一版開始就在打包時加上 `--release-repo OWNER/REPO`。
+2. 以發行私鑰分別簽署兩個完整包。私鑰由維護者離線保管，更新助手內嵌 `updater/release-public.pem` 驗證簽章。以 Windows 包為例，執行 `python scripts/sign_update.py dist/poachicken-windows-x64.zip --key /path/to/ed25519.pem`。Linux 包使用相同指令並換成對應的 tar.gz。
+3. 在發行倉庫建立與版本一致的正式 Release（例如 `v0.1.1`），將兩個完整包和同次產生的兩份 `.update.json` 加入 Assets，再發布為 Latest。手動覆蓋用的小包可另行附上。程式內更新選用完整包，使 Qt、FFmpeg 及其他執行元件一併更新。
+
+公開 Release 可匿名檢查。私有測試倉庫需要有讀取權限，可在啟動程式的環境提供 `POACHICKEN_GITHUB_TOKEN`，助手只向 GitHub API 提交憑證。一般使用者發行版宜使用可匿名讀取的 Release。
+
+更新只在使用者點擊時檢查、下載和安裝。下載檔先存入程式旁的 `cache/updates/`。安裝助手驗證 Ed25519 簽章、檔案大小與 SHA-256，解壓到暫存目錄並測試新 GUI 能否啟動，再更換 `app/`。獨立執行的 CLI 或另一個視窗仍在使用程式時，助手會停止安裝並重開原版。前一版執行元件放在 `cache/updates/previous-app/` 供復原。最外層啟動器是固定入口，若發行需要更換啟動器的版本，可透過完整免安裝包手動更新。

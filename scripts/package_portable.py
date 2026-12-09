@@ -109,7 +109,21 @@ def make_package(a):
     with tempfile.TemporaryDirectory(dir=a.out) as tmp:
         package = Path(tmp) / label
         stage = package / "app"
+        stage.mkdir(parents=True)
         (package / "models").mkdir(parents=True)
+        version = (ROOT / "VERSION").read_text().strip()
+        if not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", version):
+            raise ValueError("VERSION must be MAJOR.MINOR.PATCH")
+        (stage / "VERSION").write_text(version + "\n", encoding="ascii")
+        go_env = dict(os.environ, GOOS=a.target, GOARCH="amd64", CGO_ENABLED="0")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", a.release_repo):
+            raise ValueError("Expected a GitHub owner/repository")
+        flags = "-s -w -X main.repository=" + a.release_repo
+        if win:
+            flags += " -H windowsgui"
+        subprocess.run([a.go, "build", "-trimpath", "-buildvcs=false", "-ldflags", flags,
+                        "-o", str((stage / ("poachicken-update" + suffix)).resolve()), "."],
+                       cwd=ROOT / "updater", env=go_env, check=True)
         binaries = []
         for name, folder in [("poachicken", a.bin), ("poachicken-cli", a.bin), ("poachicken-cli-cpu", a.bin),
                              ("ffmpeg", a.ffmpeg / "bin"), ("ffprobe", a.ffmpeg / "bin"),
@@ -122,7 +136,8 @@ def make_package(a):
             bundle_windows(stage, binaries, a.qt_plugins, a.dll_dir, a.compiler_bin)
         else:
             bundle_linux(stage, binaries, a.qt_plugins)
-            (package / "poachicken").symlink_to("app/poachicken")
+            copy(ROOT / "packaging/linux-launcher.sh", package / "poachicken")
+            (package / "poachicken").chmod(0o755)
         (stage / "qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=plugins\n", encoding="utf-8")
         config = a.dicts / "s2tw.json"
         for filename in ["s2tw.json", *set(re.findall(r'"file"\s*:\s*"([^"]+)"', config.read_text(encoding="utf-8")))]:
@@ -141,7 +156,7 @@ def make_package(a):
             update = Path(tmp) / f"{label}-update.zip"
             with zipfile.ZipFile(update, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
                 z.write(package / "poachicken.exe", "poachicken.exe")
-                for name in ("poachicken.exe", "poachicken-cli.exe", "poachicken-cli-cpu.exe"):
+                for name in ("poachicken.exe", "poachicken-cli.exe", "poachicken-cli-cpu.exe", "poachicken-update.exe", "VERSION"):
                     z.write(stage / name, (stage / name).relative_to(package))
             with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
                 for file in sorted(package.rglob("*")):
@@ -164,6 +179,8 @@ if __name__ == "__main__":
     parser.add_argument("--dll-dir", type=Path)
     parser.add_argument("--compiler-bin", type=Path)
     parser.add_argument("--extra-licenses", type=Path)
+    parser.add_argument("--go", default=os.environ.get("POACHICKEN_GO", "go"), help="Go 1.22+ compiler used at packaging time")
+    parser.add_argument("--release-repo", default="ribeye0/poachicken", help="GitHub repository hosting signed releases")
     args = parser.parse_args()
     if args.target == "windows" and not args.dll_dir:
         parser.error("--dll-dir is required for Windows")

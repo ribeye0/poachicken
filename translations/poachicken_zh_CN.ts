@@ -355,8 +355,8 @@
       <translation>包含子文件夹，字幕保存在各音视频文件旁。</translation>
     </message>
     <message>
-      <source>拖入影音檔或資料夾，或按這裡選檔</source>
-      <translation>拖入音视频文件或文件夹，或点击这里选文件</translation>
+      <source>拖入影音檔或資料夾，或按這裡選檔（可多選）</source>
+      <translation>拖入音视频文件或文件夹，或点击这里选文件（可多选）</translation>
     </message>
     <message>
       <source>選擇資料夾…</source>
@@ -651,5 +651,25 @@
     <message><source>正在匯入模型…</source><translation>正在导入模型…</translation></message>
     <message><source>已匯入模型。</source><translation>已导入模型。</translation></message>
     <message><source>無法讀取模型。</source><translation>无法读取模型。</translation></message>
+    <message><source>選擇影音檔（可多選）</source><translation>选择影音文件（可多选）</translation></message>
+    <message><source>字幕分別存到各影音檔旁</source><translation>字幕分别保存到各影音文件旁</translation></message>
+    <message><source>已選取 %1 個檔案</source><translation>已选中 %1 个文件</translation></message>
+    <message><source>請選擇多個檔案或單一資料夾。</source><translation>请选择多个文件或单个文件夹。</translation></message>
+    <message><source>無法儲存所選檔案清單。</source><translation>无法保存所选文件列表。</translation></message>
+    <message><source>無法讀取所選檔案清單。</source><translation>无法读取所选文件列表。</translation></message>
+    <message><source>所選檔案沒有可處理的音軌。</source><translation>所选文件没有可处理的音轨。</translation></message>
+    <message><source>檢查更新</source><translation>检查更新</translation></message>
+    <message><source>正在檢查更新…</source><translation>正在检查更新…</translation></message>
+    <message><source>目前已是最新版（%1）</source><translation>当前已是最新版（%1）</translation></message>
+    <message><source>新版 %1 · %2 MB</source><translation>新版 %1 · %2 MB</translation></message>
+    <message><source>下載更新</source><translation>下载更新</translation></message>
+    <message><source>下載更新中　%1 / %2 MB</source><translation>正在下载更新　%1 / %2 MB</translation></message>
+    <message><source>更新已下載，工作結束後即可安裝。</source><translation>更新已下载，任务结束后即可安装。</translation></message>
+    <message><source>新版 %1 已準備好。</source><translation>新版 %1 已准备好。</translation></message>
+    <message><source>安裝並重新啟動</source><translation>安装并重启</translation></message>
+    <message><source>更新失敗：%1</source><translation>更新失败：%1</translation></message>
+    <message><source>找不到可存取的正式版本。</source><translation>找不到可访问的正式版本。</translation></message>
+    <message><source>無法準備更新助手。</source><translation>无法准备更新助手。</translation></message>
+    <message><source>無法啟動更新助手。</source><translation>无法启动更新助手。</translation></message>
 </context>
 </TS>

@@ -1,6 +1,8 @@
 #pragma once
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
+#include <QSet>
 #include <QUrl>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -67,4 +69,23 @@ inline QString mediaInputPath(QString value) {
 #else
     return value;
 #endif
+}
+
+inline QStringList uniqueMediaPaths(const QStringList &values) {
+    QStringList paths;
+    QSet<QString> seen;
+    for (const auto &value : values) {
+        if (value.isEmpty()) continue;
+        const auto path = QDir::cleanPath(QFileInfo(mediaInputPath(value)).absoluteFilePath());
+#ifdef Q_OS_WIN
+        const auto key = path.toCaseFolded();
+#else
+        const auto &key = path;
+#endif
+        if (!seen.contains(key)) {
+            paths.append(path);
+            seen.insert(key);
+        }
+    }
+    return paths;
 }

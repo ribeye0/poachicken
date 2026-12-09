@@ -1,5 +1,6 @@
 #include "common.h"
 #include "inputpaths.h"
+#include "updatecontrols.h"
 #include "hardware.h"
 #include "subtitles.h"
 #include <QTranslator>
@@ -46,7 +47,7 @@
 
 class Window : public QWidget {
 public:
-    explicit Window(QString initial) {
+    explicit Window(const QStringList &initial) {
         setAcceptDrops(true);
         resize(590,440);
         setMinimumWidth(470);
@@ -162,7 +163,7 @@ public:
         bool hasOpenCC = !programPath("opencc").isEmpty();
         traditional.setChecked(hasOpenCC && prefs.value("traditional",false).toBool());
         traditional.setEnabled(hasOpenCC);
-        connect(&traditional,&QCheckBox::toggled,this,[this](bool on){ prefs.setValue("traditional",on); if (!outputs.isEmpty()) selectFile(input); });
+        connect(&traditional,&QCheckBox::toggled,this,[this](bool on){ prefs.setValue("traditional",on); if (!outputs.isEmpty()) selectFiles(inputs); });
         auto *form = new QFormLayout;
         form->setContentsMargins(0,0,0,0);
         form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
@@ -180,6 +181,10 @@ public:
         hardwareInfo.setWordWrap(true);
         options->addWidget(&hardwareInfo);
         options->addWidget(&resetHardware,0,Qt::AlignLeft);
+        if (!portableRoot().isEmpty()) {
+            updates = new UpdateControls([this]{ close(); },settings);
+            options->addWidget(updates);
+        }
         layout->addWidget(settings);
         settings->hide();
         connect(&advanced,&QPushButton::toggled,this,[this,settings,layout](bool expanded) {
@@ -211,7 +216,7 @@ public:
         repeat.hide();
         bar.hide();
         auto changedHardware = [this] {
-            if (!outputs.isEmpty()) selectFile(input);
+            if (!outputs.isEmpty()) selectFiles(inputs);
             prefs.setValue("hardware/device",selectedDeviceKey());
             prefs.setValue("hardware/threads",threadCount.value());
             prefs.setValue("hardware/jobs",jobCount.value());
@@ -233,7 +238,7 @@ public:
         updateModel();
         connect(&mode,&QComboBox::currentIndexChanged,this,[this] {
             prefs.setValue("processingMode",mode.currentData());
-            if (!outputs.isEmpty()) selectFile(input);
+            if (!outputs.isEmpty()) selectFiles(inputs);
             actualDevice.clear();
             updateButtons();
             updateHardwareInfo();
@@ -241,15 +246,15 @@ public:
         connect(&precision,&QComboBox::currentIndexChanged,this,[this] {
             prefs.setValue(precisionKey(),precision.currentData());
             updateModel();
-            selectFile(input);
+            selectFiles(inputs);
         });
         connect(&subtitleTask,&QComboBox::currentIndexChanged,this,[this] {
             loadPrecision();
             updateModel();
-            selectFile(input);
+            selectFiles(inputs);
             changeLanguage();
         });
-        selectFile(initial);
+        selectFiles(initial);
         changeLanguage();
         connect(&language,&QComboBox::currentIndexChanged,this,[this] {
             prefs.setValue("uiLanguage",language.currentData());
@@ -257,22 +262,22 @@ public:
         });
         connect(&storageLocation,&QComboBox::currentIndexChanged,this,[this] {
             prefs.setValue("subtitleLocation",storageLocation.currentData());
-            selectFile(input);
+            selectFiles(inputs);
         });
         for (auto *box : formatBoxes) {
             connect(box,&QCheckBox::toggled,this,[this] {
                 prefs.setValue("formats",selectedFormats());
-                if (!outputs.isEmpty() || batchFinished) selectFile(input);
+                if (!outputs.isEmpty() || batchFinished) selectFiles(inputs);
                 else { updateDestination(); updateButtons(); }
             });
         }
         connect(&choose,&QPushButton::clicked,this,[this] {
-            QString path = pickInput(this,ui("選擇日語影片或音檔"),PickInput::Media,ui("影音檔 (*.mp4 *.mkv *.mov *.webm *.avi *.mp3 *.m4a *.flac *.ogg *.wav);;所有檔案 (*)"));
-            if (!path.isEmpty()) selectFile(path);
+            const auto paths = pickInput(this,ui("選擇影音檔（可多選）"),PickInput::Media,ui("影音檔 (*.mp4 *.mkv *.mov *.webm *.avi *.mp3 *.m4a *.flac *.ogg *.wav);;所有檔案 (*)"));
+            if (!paths.isEmpty()) selectFiles(paths);
         });
         connect(&chooseDirectory,&QPushButton::clicked,this,[this] {
-            QString path = pickInput(this,ui("選擇影音資料夾"),PickInput::Folder);
-            if (!path.isEmpty()) selectFile(path);
+            const auto paths = pickInput(this,ui("選擇影音資料夾"),PickInput::Folder);
+            if (!paths.isEmpty()) selectFiles(paths);
         });
         connect(&details,&QPushButton::clicked,this,[this] {
             QStringList problems;
@@ -300,7 +305,7 @@ public:
             report.exec();
         });
         connect(&chooseModel,&QPushButton::clicked,this,[this] {
-            QString path = pickInput(this,ui(japanese() ? "選擇日文轉錄模型的 GGML 權重" : "選擇此日譯中模型的 GGML 權重"),PickInput::Model);
+            QString path = pickInput(this,ui(japanese() ? "選擇日文轉錄模型的 GGML 權重" : "選擇此日譯中模型的 GGML 權重"),PickInput::Model).value(0);
             if (path.isEmpty()) return;
             if (portableRoot().isEmpty()) selectImportedModel(path);
             else {
@@ -344,7 +349,7 @@ public:
             else if (!cancelRequested && code && !reportedError)
                 setStatus("處理失敗：%1",{QString::fromUtf8(log).right(350)});
             if (cancelRequested) {
-                if (directoryInput && previousJob == Translate)
+                if (batchInput() && previousJob == Translate)
                     setStatus("已取消。已完成 %1 個檔案。",{QString::number(batchCompleted)});
                 else setStatus("已取消。");
             }
@@ -372,16 +377,22 @@ public:
         });
     }
 protected:
+    bool acceptsDrop(const QMimeData *mime) const {
+        if (closing || (job != Idle && (job != Download || cancelRequested))) return false;
+        const auto urls = mime->urls();
+        return !urls.isEmpty() && std::all_of(urls.cbegin(),urls.cend(),[](const QUrl &url){ return url.isLocalFile(); });
+    }
     void dragEnterEvent(QDragEnterEvent *e) override {
-        if (!closing && (job == Idle || (job == Download && !cancelRequested)) && e->mimeData()->urls().size() == 1 && e->mimeData()->urls().first().isLocalFile()) e->acceptProposedAction();
+        if (acceptsDrop(e->mimeData())) e->acceptProposedAction();
     }
     void dropEvent(QDropEvent *e) override {
-        if (!closing && (job == Idle || (job == Download && !cancelRequested)) && e->mimeData()->urls().size() == 1 && e->mimeData()->urls().first().isLocalFile()) {
-            const bool pendingDownload = afterProbe == Download;
-            selectFile(e->mimeData()->urls().first().toLocalFile());
-            if (pendingDownload) afterProbe = Download;
-            e->acceptProposedAction();
-        }
+        if (!acceptsDrop(e->mimeData())) return;
+        QStringList paths;
+        for (const auto &url : e->mimeData()->urls()) paths.append(url.toLocalFile());
+        const bool pendingDownload = afterProbe == Download;
+        selectFiles(paths);
+        if (pendingDownload) afterProbe = Download;
+        e->acceptProposedAction();
     }
     void closeEvent(QCloseEvent *e) override {
         if (job != Idle) { closing = true; requestCancel(); e->ignore(); }
@@ -391,6 +402,7 @@ private:
     QSettings prefs{settingsFilePath(),QSettings::IniFormat};
     enum Job { Idle, Translate, Download, Verify, Import };
     Job job = Idle;
+    UpdateControls *updates = nullptr;
     QWidget modelPanel;
     QPushButton choose, chooseDirectory, primary, cancel, repeat, refresh, chooseModel, checkModel, modelFolder, details;
     QLabel sourceLabel, taskLabel, status, destination, title, formatLabel, storageLabel, modelLabel, modeLabel;
@@ -436,7 +448,7 @@ private:
         else for (const auto &d : inventory)
             if (QString::number(d.index)==devices.currentData().toString()) device=d;
         const auto plan=hardware::plan(device,bytes,availableRam,logicalThreads,
-            directoryInput || input.isEmpty() ? hardware::maxWorkers : 1,jobCount.value(),threadCount.value());
+            batchInput() || inputs.isEmpty() ? hardware::maxWorkers : 1,jobCount.value(),threadCount.value());
         hardwareInfo.setText(ui("預估使用 %1 · 最多 %2 個程序 · 每程序 %3 條執行緒")
             .arg(device.description).arg(plan.workers).arg(plan.threads));
     }
@@ -444,7 +456,9 @@ private:
     QCheckBox traditional;
     QProcess worker, probe;
     QTemporaryDir scratch{workDirTemplate()};
-    QString input, model, track;
+    QStringList inputs;
+    QString model, track;
+    bool batchInput() const { return directoryInput || inputs.size() > 1; }
     QJsonArray pendingTracks;
     bool directoryInput = false, batchFinished = false, allReused = false;
     int batchCompleted = 0, batchIndex = 0, batchTotal = 0;
@@ -473,7 +487,7 @@ private:
         prefs.setValue(precisionKey(),"custom");
         loadPrecision();
         updateModel();
-        selectFile(input);
+        selectFiles(inputs);
     }
     QString precisionKey() const { return japanese() ? "ja760Precision" : "modelPrecision"; }
     void loadPrecision() {
@@ -522,7 +536,7 @@ private:
         case 3: message = message.arg(statusArgs[0],statusArgs[1],statusArgs[2]); break;
         case 4: message = message.arg(statusArgs[0],statusArgs[1],statusArgs[2],statusArgs[3]); break;
         }
-        if (directoryInput && job == Translate && !currentFile.isEmpty())
+        if (batchInput() && job == Translate && !currentFile.isEmpty())
             message.prepend(ui("第 %1 / %2 個　%3").arg(QString::number(batchIndex),QString::number(batchTotal),currentFile) + "\n");
         if (batchFinished && receiptWarnings)
             message += "\n" + ui("有 %1 個檔案未能保存續跑紀錄。").arg(receiptWarnings);
@@ -531,26 +545,30 @@ private:
     bool useToolFolder() const { return storageLocation.currentData().toString() == "tool-sub"; }
     QString outputFolder() const {
         if (useToolFolder()) return toolDirectory().filePath("sub");
-        return directoryInput ? input : QFileInfo(input).absolutePath();
+        return directoryInput ? inputs.value(0) : QFileInfo(inputs.value(0)).absolutePath();
     }
     void updateDestination() {
         QString text;
         if (selectedFormats().isEmpty()) text = ui("請至少選擇一種輸出格式。");
-        else if (useToolFolder() || (!directoryInput && !input.isEmpty()))
+        else if (inputs.size() > 1 && !useToolFolder())
+            text = ui("字幕分別存到各影音檔旁");
+        else if (useToolFolder() || (!directoryInput && !inputs.isEmpty()))
             text = ui("字幕資料夾　%1").arg(QDir::toNativeSeparators(outputFolder()));
         destination.setText(text);
         destination.setVisible(!text.isEmpty());
     }
     void updateInputCaption() {
+        const auto input = inputs.value(0);
         QString name = QFileInfo(input).fileName();
         if (name.isEmpty()) name = QDir::toNativeSeparators(input);
-        if (directoryInput) {
+        if (inputs.size() > 1) name = ui("已選取 %1 個檔案").arg(inputs.size());
+        else if (directoryInput) {
             const auto parent = QFileInfo(input).dir().dirName();
             if (!parent.isEmpty()) name = parent + " / " + name;
             name = choose.fontMetrics().elidedText(name,Qt::ElideMiddle,std::max(220,choose.width()-32));
             name += "\n" + ui(job == Translate || !outputs.isEmpty() ? "包含子資料夾" : "已選資料夾，按下開始後會包含子資料夾");
         }
-        choose.setText(input.isEmpty() ? ui("拖入影音檔或資料夾，或按這裡選檔") : name.replace('&',"&&"));
+        choose.setText(inputs.isEmpty() ? ui("拖入影音檔或資料夾，或按這裡選檔（可多選）") : name.replace('&',"&&"));
     }
     void populateDownloadSources(QComboBox &box, const QString &selected) {
         const QSignalBlocker block(box);
@@ -714,35 +732,45 @@ private:
         Job pending=afterProbe;
         afterProbe=Idle;
         if (pending!=Idle && !closing) begin(pending,redoAfterProbe);
+        else updateButtons();
     }
     void probeDevices() {
         if (probing) return;
         probing=true;
+        if(updates) updates->setBusy(true);
         cliProgram=programPath("poachicken-cli");
         probe.start(cliProgram,{"--devices"});
     }
-    void selectFile(QString path) {
+    void selectFiles(const QStringList &paths) {
+        auto selected = uniqueMediaPaths(paths);
+        if (selected.size() > 1 && std::any_of(selected.cbegin(),selected.cend(),
+                [](const QString &path){ return QFileInfo(path).isDir(); })) {
+            setStatus("請選擇多個檔案或單一資料夾。");
+            return;
+        }
+        const QFileInfo first(selected.value(0));
+        const bool missing = selected.size() == 1 && !first.isFile() && !first.isDir();
         if (temporarySubFolder) {
             const QSignalBlocker block(storageLocation);
             storageLocation.setCurrentIndex(prefs.value("subtitleLocation") == "tool-sub" ? 1 : 0);
             temporarySubFolder = false;
         }
         afterProbe=Idle;
-        const QFileInfo info(mediaInputPath(path));
-        directoryInput = !path.isEmpty() && info.isDir();
-        input = (directoryInput || info.isFile()) ? info.absoluteFilePath() : QString{};
+        directoryInput = selected.size() == 1 && first.isDir();
+        inputs = missing ? QStringList{} : selected;
         batchFinished = allReused = false; currentFile.clear(); failures.clear(); details.hide();
         track.clear(); outputs.clear(); repeat.hide();
         if (job!=Download) bar.hide();
         actualDevice.clear();
         updateHardwareInfo();
         updateInputCaption();
-        choose.setToolTip(input);
+        choose.setToolTip(inputs.join(u'\n').toHtmlEscaped().prepend("<qt><pre>").append("</pre></qt>"));
+        if (inputs.isEmpty()) choose.setToolTip({});
         updateDestination();
         if (job==Download) { updateButtons(); return; }
-        if (!path.isEmpty() && input.isEmpty())
-            setStatus("找不到影音檔：%1",{QDir::toNativeSeparators(info.absoluteFilePath())});
-        else if (!model.isEmpty()) setStatus(input.isEmpty() ? "請選擇影音檔或資料夾。" : "已就緒，可按開始。");
+        if (missing)
+            setStatus("找不到影音檔：%1",{QDir::toNativeSeparators(first.absoluteFilePath())});
+        else if (!model.isEmpty()) setStatus(inputs.isEmpty() ? "請選擇影音檔或資料夾。" : "已就緒，可按開始。");
         else showMissingModel();
         updateButtons();
     }
@@ -752,8 +780,9 @@ private:
     }
     void updateButtons() {
         bool idle = job == Idle;
-        const QString action = japanese() ? (directoryInput ? "開始批次轉錄" : "產生日文字幕")
-                                          : (directoryInput ? "開始批次翻譯" : "產生中文字幕");
+        if (updates) updates->setBusy(!idle || probing || afterProbe!=Idle);
+        const QString action = japanese() ? (batchInput() ? "開始批次轉錄" : "產生日文字幕")
+                                          : (batchInput() ? "開始批次翻譯" : "產生中文字幕");
         const bool invalid = invalidModels.contains(modelCandidate);
         modelState.setText(invalid ? ui("模型驗證失敗") : model.isEmpty() ? ui("尚未準備模型") :
             ui(japanese() ? "日文轉錄模型已就緒" : "中文翻譯模型已就緒"));
@@ -763,10 +792,10 @@ private:
         traditional.setVisible(!japanese());
         const bool results = idle && !outputs.isEmpty();
         repeat.setVisible(results);
-        repeat.setText(ui(directoryInput ? (batchFinished && failures.isEmpty() ? "全部重做" : "繼續處理") : "重新處理"));
+        repeat.setText(ui(batchInput() ? (batchFinished && failures.isEmpty() ? "全部重做" : "繼續處理") : "重新處理"));
         primary.setText(results ? ui("查看字幕") : invalid ? ui("重新下載模型") : model.isEmpty() ? ui("下載模型（%1 GB）").arg(
             QString::number(modelBytes(precision.currentData().toString(),task())/1e9,'f',2)) : ui(action));
-        primary.setEnabled(idle && (results || model.isEmpty() || (!input.isEmpty() && !selectedFormats().isEmpty())));
+        primary.setEnabled(idle && (results || model.isEmpty() || (!inputs.isEmpty() && !selectedFormats().isEmpty())));
         for (auto *w : {&choose,&chooseDirectory,&refresh,&checkModel,&modelFolder}) w->setEnabled(idle);
         repairModel.setVisible(invalid && !outputs.isEmpty());
         repairModel.setEnabled(idle);
@@ -794,6 +823,16 @@ private:
             return;
         }
         if (!scratch.isValid()) { setStatus("無法建立工作暫存目錄。"); return; }
+        const auto selectionFile = scratch.filePath("selection.json");
+        if (next == Translate && inputs.size() > 1) {
+            // A large Explorer selection can exceed the Windows command-line limit.
+            QSaveFile list(selectionFile);
+            const auto json = QJsonDocument(QJsonArray::fromStringList(inputs)).toJson(QJsonDocument::Compact);
+            if (!list.open(QIODevice::WriteOnly) || list.write(json) != json.size() || !list.commit()) {
+                setStatus("無法儲存所選檔案清單。");
+                return;
+            }
+        }
         QFile::remove(scratch.filePath("stop"));
         job = next; updateInputCaption(); cancelRequested = reportedError = false;
         buffer.clear(); log.clear(); blockedOutput.clear();
@@ -832,13 +871,15 @@ private:
             if (mode.currentData()=="quality") args << "--vad" << vad.currentData().toString();
             if (useToolFolder()) args << "--output-dir" << outputFolder();
             if (!japanese() && traditional.isChecked()) args << "--traditional";
-            if (directoryInput) {
+            if (batchInput()) {
                 batchDecisionPath = scratch.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
                 if (redo) args << "--redo";
                 else args << "--batch-decision" << batchDecisionPath;
             }
             if (!track.isEmpty()) args << "--track" << track;
-            args << "--mode" << mode.currentData().toString() << "--format" << selectedFormats().join(',') << "--model" << model << "--" << input;
+            args << "--mode" << mode.currentData().toString() << "--format" << selectedFormats().join(',') << "--model" << model;
+            if (inputs.size() > 1) args << "--input-list" << selectionFile;
+            else args << "--" << inputs.first();
         }
         worker.start(cliProgram,args);
     }
@@ -869,7 +910,7 @@ private:
     }
     void finish() {
         job = Idle; updateInputCaption(); bar.hide(); updateButtons(); renderStatus();
-        if (directoryInput) {
+        if (batchInput()) {
             details.setVisible(!failures.isEmpty());
         }
         if (closing) QTimer::singleShot(0,this,[this]{ close(); });
@@ -945,7 +986,7 @@ private:
             if (type == "tracks") pendingTracks = obj["streams"].toArray();
             if (type == "done" || type == "batch-resume") {
                 for (const auto path : obj["outputs"].toArray()) outputs.append(path.toString());
-                if (type == "done" && directoryInput) ++batchCompleted;
+                if (type == "done" && batchInput()) ++batchCompleted;
             }
             if (cancelRequested) continue;
             if (type == "batch-file-error" && obj["phase"] == "probe") {
@@ -993,7 +1034,7 @@ private:
                     {QString::number(parallelWorkers),QString::number(parallelFinished),QString::number(batchTotal)});
                 continue;
             }
-            if (directoryInput && type=="done") continue;
+            if (batchInput() && type=="done") continue;
             if (type == "batch-file") {
                 currentFile = obj["file"].toString();
                 batchIndex = obj["index"].toInt();
@@ -1008,7 +1049,7 @@ private:
                 currentFile.clear();
                 reportedError = obj["failed"].toInt() > 0;
                 if (obj["total"].toInt() == 0)
-                    setStatus("資料夾內沒有含音軌的影音檔。");
+                    setStatus(directoryInput ? "資料夾內沒有含音軌的影音檔。" : "所選檔案沒有可處理的音軌。");
                 else if (obj["reused"].toInt())
                     setStatus("新完成 %1 個，沿用 %2 個，失敗 %3 個，略過 %4 個。",
                         {QString::number(obj["completed"].toInt()),QString::number(obj["reused"].toInt()),
@@ -1078,10 +1119,12 @@ private:
 };
 int main(int argc,char **argv) {
     StartupArguments startup(argc,argv);
-    const auto blocked = preparePortableStorage();
+    const bool health = argc==3 && QByteArray(argv[1])=="--update-health";
+    const auto blocked = preparePortableStorage(!health);
     QApplication app(argc,argv);
+    if (health) return blocked.isEmpty() && QString::fromLatin1(argv[2])==QStringLiteral(POACHICKEN_VERSION) ? 0 : 1;
     if (!blocked.isEmpty()) {
-        QMessageBox::critical(nullptr,"Poachicken",QStringLiteral("無法寫入免安裝資料夾：%1。請將整個程式移到可寫入的位置。").arg(blocked));
+        QMessageBox::critical(nullptr,"Poachicken", blocked.endsWith("/runtime.lock") ? QStringLiteral("無法鎖定程式目錄，請在更新完成後重新開啟。") : QStringLiteral("無法寫入免安裝資料夾：%1。請將整個程式移到可寫入的位置。").arg(blocked));
         return 1;
     }
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/poachicken-256.png")));
@@ -1097,7 +1140,15 @@ int main(int argc,char **argv) {
             app.setFont(font);
         }
     }
-    Window window(startup.afterQt(argc,argv).value(1));
+    Window window(startup.afterQt(argc,argv).mid(1));
     window.show();
+    const QByteArray ticket=qgetenv("POACHICKEN_UPDATE_STARTUP");
+    if (!portableRoot().isEmpty() && ticket.size()==32 && QByteArray::fromHex(ticket).toHex()==ticket) {
+        qunsetenv("POACHICKEN_UPDATE_STARTUP");
+        QTimer::singleShot(0,&window,[ticket]{
+            QFile ack(toolDirectory().filePath("cache/updates/start-"+QString::fromLatin1(ticket)+".ok"));
+            ack.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+        });
+    }
     return app.exec();
 }

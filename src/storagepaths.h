@@ -2,11 +2,16 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
 #include <QSettings>
 #include <QStandardPaths>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <cstdlib>
+#else
+#include <sys/file.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 // Resolve the real executable before Qt initializes its platform plugins.
@@ -67,8 +72,28 @@ inline QString workDirTemplate() {
     return temp.filePath("poachicken-XXXXXX");
 }
 
+// Hold a shared lease until process exit. The updater takes the exclusive lease
+// only while switching versions. Independent CLI jobs also protect their binaries.
+inline bool holdRuntimeLease(const QString &path) {
+#ifdef Q_OS_WIN
+    const auto native=QDir::toNativeSeparators(path).toStdWString();
+    const HANDLE file=CreateFileW(native.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,
+                                  nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(file==INVALID_HANDLE_VALUE) return false;
+    OVERLAPPED position{};
+    if(LockFileEx(file,LOCKFILE_FAIL_IMMEDIATELY,0,1,0,&position)) return true;
+    CloseHandle(file);
+#else
+    const int file=::open(QFile::encodeName(path).constData(),O_RDWR|O_CREAT|O_CLOEXEC,0600);
+    if(file<0) return false;
+    if(::flock(file,LOCK_SH|LOCK_NB)==0) return true;
+    ::close(file);
+#endif
+    return false;
+}
+
 // These settings apply only to this process and its children.
-inline QString preparePortableStorage() {
+inline QString preparePortableStorage(bool takeLease = true) {
     if (portableRoot().isEmpty()) return {};
     const auto root = toolDirectory();
     const QString cache = root.filePath("cache"), temp = root.filePath("cache/tmp"), data = root.filePath("data");
@@ -90,6 +115,10 @@ inline QString preparePortableStorage() {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,data);
     for (const auto &dir : {data,modelDirectory(),downloadCacheDirectory(),temp}) {
         if (!QDir().mkpath(dir) || !QFileInfo(dir).isWritable()) return QDir::toNativeSeparators(dir);
+    }
+    if(takeLease){
+        static const bool held=holdRuntimeLease(root.filePath("cache/runtime.lock"));
+        if(!held) return root.filePath("cache/runtime.lock");
     }
     return {};
 }

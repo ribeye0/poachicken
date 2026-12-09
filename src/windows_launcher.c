@@ -16,6 +16,23 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR args, int show)
         goto unavailable;
     CopyMemory(executable + length, suffix, sizeof(suffix));
 
+    /* Recover the previous runtime if power was lost between directory renames. */
+    if (GetFileAttributesW(executable) == INVALID_FILE_ATTRIBUTES) {
+        static WCHAR helper[32768];
+        const WCHAR recovery[] = L"cache\\updates\\install-poachicken-update.exe";
+        if (length + ARRAYSIZE(recovery) > ARRAYSIZE(helper)) goto unavailable;
+        CopyMemory(helper, executable, length * sizeof(WCHAR));
+        CopyMemory(helper + length, recovery, sizeof(recovery));
+        WCHAR arguments[] = L"updater recover";
+        STARTUPINFOW si = {0};
+        PROCESS_INFORMATION pi = {0};
+        si.cb = sizeof(si);
+        if (!CreateProcessW(helper, arguments, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) goto unavailable;
+        CloseHandle(pi.hThread);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        CloseHandle(pi.hProcess);
+    }
+
     /* Keep the original Unicode arguments, quoting and caller's working directory. */
     lstrcpynW(command, GetCommandLineW(), ARRAYSIZE(command));
     STARTUPINFOW startup = {0};

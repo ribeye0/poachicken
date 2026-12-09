@@ -117,18 +117,26 @@ struct MediaFile {
     QJsonArray audio;
 };
 
-static QList<QFileInfo> candidates(const QString &root, int &skipped) {
-    if (!QFileInfo(root).isReadable()) fail("無法讀取資料夾。");
+static QList<QFileInfo> candidates(const QStringList &inputs, bool directory, int &skipped) {
     QList<QFileInfo> files;
     QMimeDatabase mime;
-    QDirIterator it(root,QDir::Files | QDir::Hidden | QDir::NoSymLinks,QDirIterator::Subdirectories);
-    event({{"event","batch-scan"},{"found",0}});
-    while (it.hasNext()) {
+    auto consider = [&](const QFileInfo &file) {
         checkCancel();
-        QFileInfo file(it.next());
         const auto type = mime.mimeTypeForFile(file,QMimeDatabase::MatchContent);
         if (type.inherits("text/plain") || type.name().startsWith("image/")) ++skipped;
         else files.append(file);
+    };
+    if (directory) {
+        const auto &root = inputs.first();
+        if (!QFileInfo(root).isReadable()) fail("無法讀取資料夾。");
+        QDirIterator it(root,QDir::Files | QDir::Hidden | QDir::NoSymLinks,QDirIterator::Subdirectories);
+        event({{"event","batch-scan"},{"found",0}});
+        while (it.hasNext()) consider(QFileInfo(it.next()));
+    } else {
+        for (const auto &path : inputs) {
+            if (QFileInfo(path).isDir()) fail("請選擇多個檔案或單一資料夾。");
+            consider(QFileInfo(path));
+        }
     }
     std::sort(files.begin(),files.end(),[](const QFileInfo &a,const QFileInfo &b) {
         return a.filePath() < b.filePath();
@@ -479,9 +487,23 @@ static int execute(QCommandLineParser &p) {
         return 0;
     }
     const bool worker = p.isSet("pool-worker");
-    if (!worker && p.positionalArguments().size() != 1) fail("請提供一個本機影音檔或資料夾。");
-    QFileInfo input(mediaInputPath(p.positionalArguments().value(0)));
-    const bool batch = input.isDir();
+    QStringList paths = p.positionalArguments();
+    if (p.isSet("input-list")) {
+        QFile list(p.value("input-list"));
+        if (!paths.isEmpty() || !list.open(QIODevice::ReadOnly)) fail("無法讀取所選檔案清單。");
+        const auto doc = QJsonDocument::fromJson(list.readAll());
+        if (!doc.isArray()) fail("無法讀取所選檔案清單。");
+        for (const auto value : doc.array()) {
+            if (!value.isString() || value.toString().isEmpty()) fail("無法讀取所選檔案清單。");
+            paths.append(value.toString());
+        }
+    }
+    paths = uniqueMediaPaths(paths);
+    if (!worker && paths.isEmpty()) fail("請選擇影音檔或資料夾。");
+    const QFileInfo input(paths.value(0));
+    const bool directory = paths.size() == 1 && input.isDir();
+    const bool batch = directory || paths.size() > 1;
+    const QDir displayRoot(directory ? input.absoluteFilePath() : input.absolutePath());
     if (!worker && !batch && !input.isFile()) throw WorkerError("找不到影音檔：%1",{QDir::toNativeSeparators(input.absoluteFilePath())});
     QStringList formats;
     for (const QString &arg : p.values("format")) {
@@ -517,7 +539,7 @@ static int execute(QCommandLineParser &p) {
     auto reportProbeErrors = [&] {
         for (const auto &[file,reason] : std::as_const(scanner.errors)) {
             event({{"event","batch-file-error"},{"phase","probe"},
-                   {"file",QDir(input.absoluteFilePath()).relativeFilePath(file.absoluteFilePath())},
+                   {"file",displayRoot.relativeFilePath(file.absoluteFilePath())},
                    {"source","無法讀取影音檔：%1"},{"args",QJsonArray{reason}},
                    {"message",QString("無法讀取影音檔：%1").arg(reason)}});
             ++readFailures;
@@ -533,7 +555,7 @@ static int execute(QCommandLineParser &p) {
     };
     if (batch) {
         if (!destination.explicitPath.isEmpty()) fail("批次處理請省略 --output，或用 --output-dir 指定字幕資料夾。");
-        const auto all = candidates(input.absoluteFilePath(),skipped);
+        const auto all = candidates(paths,directory,skipped);
         QStringList priorOutputs;
         for (const auto &file : all) {
             checkCancel();
@@ -659,7 +681,7 @@ static int execute(QCommandLineParser &p) {
         QList<PoolJob> jobs;
         auto appendJob = [&](QList<PoolJob> &target, const MediaFile &f) {
             QDir out=destination.directory.isEmpty() ? f.info.absoluteDir() : QDir(destination.directory);
-            target.append({f.info.absoluteFilePath(),QDir(input.absoluteFilePath()).relativeFilePath(f.info.absoluteFilePath()),
+            target.append({f.info.absoluteFilePath(),displayRoot.relativeFilePath(f.info.absoluteFilePath()),
                 out.absoluteFilePath(f.info.completeBaseName()).normalized(QString::NormalizationForm_C).toCaseFolded(),f.audio,!batch});
         };
         for (const auto &f : files) appendJob(jobs,f);
@@ -684,7 +706,7 @@ static int execute(QCommandLineParser &p) {
         else args = cpuArgs;
         auto report = [&](QJsonObject obj) {
             if (batch && obj["event"] == "done") {
-                const auto path = QDir(input.absoluteFilePath()).absoluteFilePath(obj["file"].toString());
+                const auto path = QDir::cleanPath(displayRoot.absoluteFilePath(obj["file"].toString()));
                 if (!receipts.record(receiptPaths.value(path),obj["outputs"].toArray()))
                     event({{"event","receipt-warning"},{"file",obj["file"]}});
             }
@@ -769,7 +791,10 @@ int main(int argc, char **argv) {
     QCommandLineParser p;
     p.setApplicationDescription("白斬雞 Poachicken · 日語影音翻譯與轉錄");
     p.addHelpOption();
-    p.addPositionalArgument("media","影音檔或資料夾（含子資料夾）");
+    p.addPositionalArgument("media","一個或多個影音檔，或一個資料夾（含子資料夾）","[media ...]");
+    QCommandLineOption selection("input-list","所選檔案的 JSON 清單","path");
+    selection.setFlags(QCommandLineOption::HiddenFromHelp);
+    p.addOption(selection);
     p.addOptions({{"traditional","用 OpenCC 輸出繁體字型"},{"download-model","下載並準備選取的模型"},{"devices","列出 Vulkan 裝置及可用資源"},{"cpu","明確選用 CPU"},{"device","Vulkan 顯卡編號","id"},
         {"track","音軌的 stream index","index"},{"model","GGML 模型","bin"},{"format","輸出格式，可複選（預設 vtt，例如 vtt,srt,lrc）","formats"},{"output","單一輸出的檔案路徑，或多格式的共同檔名","path"},
         {"output-dir","集中儲存字幕的資料夾（自動建立）","directory"},{"cancel-file","取消工作訊號檔","path"}});
