@@ -101,6 +101,8 @@ poachicken/
 
 批次速度以 TransWithAI 一般 GPU 的總耗時為基準。以 Q8 為例，1,299.37 秒 ÷ 304.17 秒 = **4.27 倍**。
 
+[查看完整測試數據與三欄字幕對照](https://onsei.cc/poachicken/benchmark/)
+
 <details>
 <summary>日文轉錄耗時（模型不同）</summary>
 
