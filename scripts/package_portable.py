@@ -37,6 +37,23 @@ def check_windows_build_paths(package):
                     raise RuntimeError(f"Local build path in {path.relative_to(package)}; rebuild with path remapping")
 
 
+# Fontconfig reads the host's font rules. Wayland clients also share a
+# process with the host's EGL driver, which can require newer client symbols.
+LINUX_DESKTOP_LIBS = {"libfontconfig.so.1", "libwayland-client.so.0"}
+
+
+def set_linux_runpath(binary, lib_dir):
+    rel = os.path.relpath(lib_dir, binary.parent)
+    origin = "$ORIGIN" if rel == "." else "$ORIGIN/" + rel
+    paths = [origin]
+    needed = output("patchelf", "--print-needed", binary).splitlines()
+    if LINUX_DESKTOP_LIBS.intersection(needed):
+        # glibc expands $LIB for the running distro (e.g. lib64 or
+        # lib/x86_64-linux-gnu). Keep our other Qt dependencies first.
+        paths.extend(["/usr/$LIB", "/$LIB", "/usr/lib", "/lib", origin + "/fallback"])
+    subprocess.run(["patchelf", "--set-rpath", ":".join(paths), binary], check=True)
+
+
 def bundle_linux(stage, binaries, qt):
     plugins = ["platforms/libqxcb.so", "platforms/libqoffscreen.so", "platforms/libqwayland*.so",
                "tls/libqopensslbackend.so", "wayland-shell-integration/*.so",
@@ -62,8 +79,9 @@ def bundle_linux(stage, binaries, qt):
             if not system.match(name):
                 libraries[name] = Path(path)
     packages = set()
+    lib_dir = stage / "lib"
     for name, src in libraries.items():
-        target = stage / "lib" / name
+        target = (lib_dir / "fallback" if name in LINUX_DESKTOP_LIBS else lib_dir) / name
         copy(src, target)
         binaries.append(target)
         # Resolve Ubuntu's merged-/usr aliases when looking up license files.
@@ -81,9 +99,7 @@ def bundle_linux(stage, binaries, qt):
         if src.is_file():
             copy(src, stage / "licenses/ubuntu/common-licenses" / src.name)
     for binary in binaries:
-        rel = os.path.relpath(stage / "lib", binary.parent)
-        rpath = "$ORIGIN" if rel == "." else "$ORIGIN/" + rel
-        subprocess.run(["patchelf", "--set-rpath", rpath, binary], check=True)
+        set_linux_runpath(binary, lib_dir)
 
 
 def bundle_windows(stage, binaries, qt, dll_dir, compiler_bin):
@@ -152,8 +168,9 @@ def make_package(a):
             bundle_windows(stage, binaries, a.qt_plugins, a.dll_dir, a.compiler_bin)
         else:
             bundle_linux(stage, binaries, a.qt_plugins)
-            copy(ROOT / "packaging/linux-launcher.sh", package / "poachicken")
-            (package / "poachicken").chmod(0o755)
+            subprocess.run([a.go, "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w",
+                            "-o", str((package / "poachicken").resolve()), str(ROOT / "packaging/linux_launcher.go")],
+                           cwd=ROOT / "updater", env=go_env, check=True)
         (stage / "qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=plugins\n", encoding="utf-8")
         config = a.dicts / "s2tw.json"
         for filename in ["s2tw.json", *set(re.findall(r'"file"\s*:\s*"([^"]+)"', config.read_text(encoding="utf-8")))]:

@@ -33,7 +33,7 @@ Poachicken 使用“海南鸡饭”Whisper 模型，能直接把日语音频翻�
 | 平台 | 完整免安装包 | 解压后启动 |
 | --- | --- | --- |
 | Windows 10／11 x64 | [poachicken-windows-x64.zip](https://github.com/ribeye0/poachicken/releases/latest/download/poachicken-windows-x64.zip) | 双击最外层的 `poachicken.exe` |
-| Linux x86-64（glibc 2.39 以上，例如 Ubuntu 24.04） | [poachicken-linux-x64.tar.gz](https://github.com/ribeye0/poachicken/releases/latest/download/poachicken-linux-x64.tar.gz) | 在解压后的文件夹运行 `./poachicken` |
+| Linux x86-64（glibc 2.39 以上，例如 Ubuntu 24.04） | [poachicken-linux-x64.tar.gz](https://github.com/ribeye0/poachicken/releases/latest/download/poachicken-linux-x64.tar.gz) | 在文件管理器中双击最外层的 `poachicken` |
 
 1. 启动时预选“翻译成中文”，想保留日语台词则选“转录日文”。首次使用按“现在下载”准备所选任务的 Q8 模型，中文翻译约 1.66 GB，日文转录约 0.87 GB。也可以按“稍后”，需要时再从主界面下载。
 2. 可以拖入单个音视频文件、多个选中的文件或整个作品文件夹。也可以点击选择文件按钮，按住 Ctrl 或 Shift 一次选中多个文件，再勾选输出格式。默认为 VTT，可同时勾选 SRT、LRC。需要繁体中文字幕时，勾选“输出繁体字型”。

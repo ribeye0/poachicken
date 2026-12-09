@@ -186,6 +186,7 @@ public:
             settings->setVisible(expanded);
             if (!expanded && normalWindow && collapsedSize.isValid()) {
                 layout->activate();
+                updateMinimumHeight(collapsedSize.width());
                 resize(collapsedSize);
             }
         });
@@ -362,6 +363,13 @@ public:
         });
     }
 protected:
+    bool event(QEvent *e) override {
+        const bool handled = QWidget::event(e);
+        if ((e->type() == QEvent::LayoutRequest || e->type() == QEvent::Resize || e->type() == QEvent::Show)
+                && isVisible() && layout())
+            updateMinimumHeight(width());
+        return handled;
+    }
     bool acceptsDrop(const QMimeData *mime) const {
         if (closing || (job != Idle && (job != Download || cancelRequested))) return false;
         const auto urls = mime->urls();
@@ -384,6 +392,13 @@ protected:
         else QWidget::closeEvent(e);
     }
 private:
+    void updateMinimumHeight(int windowWidth) {
+        // A wrapped status or destination can need more than one line. The
+        // ordinary layout minimum ignores this extra height at the current width.
+        const int minimum = std::max(layout()->totalMinimumSize().height(),
+                                     layout()->totalMinimumHeightForWidth(windowWidth));
+        if (minimum != minimumHeight()) setMinimumHeight(minimum);
+    }
     QSettings prefs{settingsFilePath(),QSettings::IniFormat};
     enum Job { Idle, Translate, Download, Verify, Import };
     Job job = Idle;
