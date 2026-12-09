@@ -4,6 +4,8 @@
 
 <h1 align="center">Poachicken 白斬雞</h1>
 
+**繁體中文** · [简体中文](README.zh-CN.md)
+
 Poachicken 使用「海南雞飯」Whisper 模型直接把日語音聲直接翻譯成中文字幕，也可以選用 efwkjn/whisper-ja-760M 轉錄日文原文。可以使用拖曳或選取的方式將音聲、影片或整個作品目錄拖進視窗，輸出 VTT、SRT 或 LRC 字幕。
 
 介面支援繁體與簡體中文。模型準備好後，翻譯和轉錄都可以在本機離線執行。
@@ -11,6 +13,8 @@ Poachicken 使用「海南雞飯」Whisper 模型直接把日語音聲直接翻�
 **[下載最新版 Poachicken（Windows／Linux 免安裝包）](https://github.com/ribeye0/poachicken/releases/latest)**
 
 [Windows／Linux 免安裝包與啟動方式](#使用說明) · [免安裝版的資料位置](#免安裝版的資料位置)
+
+![Poachicken 繁體中文介面，顯示日語音訊翻譯成中文字幕的設定](docs/images/demo_01_cht.webp)
 
 ## 特色
 
