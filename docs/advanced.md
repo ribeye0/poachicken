@@ -147,8 +147,6 @@ gh release create "v$(cat VERSION)" --target "$(git rev-parse HEAD)" --latest --
   dist/poachicken-windows-x64.zip dist/poachicken-linux-x64.tar.gz
 ```
 
-已下載初版 v0.1.0 的使用者，請手動下載重新打包的 v0.1.0 一次，以取得支援 Release 說明簽章的更新助手。關閉程式後，從完整包複製啟動檔並以新版 `app/` 取代舊版 `app/`，保留原有的 `models/`、`data/` 和 `cache/`。之後即可從介面檢查、下載及安裝採用此簽章格式的更新。
-
 公開 Release 可匿名檢查。私有測試倉庫需要有讀取權限，可在啟動程式的環境提供 `POACHICKEN_GITHUB_TOKEN`，助手只向 GitHub API 提交憑證。一般使用者發行版宜使用可匿名讀取的 Release。
 
 更新只在使用者點擊時檢查、下載和安裝。下載檔先存入程式旁的 `cache/updates/`。安裝助手驗證 Ed25519 簽章、檔案大小與 SHA-256，解壓到暫存目錄並測試新 GUI 能否啟動，再更換 `app/`。獨立執行的 CLI 或另一個視窗仍在使用程式時，助手會停止安裝並重開原版。前一版執行元件放在 `cache/updates/previous-app/` 供復原。最外層啟動器是固定入口，若發行需要更換啟動器的版本，可透過完整免安裝包手動更新。
