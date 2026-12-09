@@ -1,0 +1,135 @@
+--- a/whisper.cpp
++++ b/whisper.cpp
+@@ -32,6 +32,9 @@
+ #include <cstdio>
+ #include <cstring>
+ #include <fstream>
++#ifdef __MINGW32__
++#include <filesystem>
++#endif
+ #include <functional>
+ #include <map>
+ #include <random>
+@@ -814,6 +817,8 @@
+ };
+ 
+ struct whisper_state {
++    int overlap_floor_cs = 0;
++    int short_tail_first = -1;
+     int64_t t_sample_us = 0;
+     int64_t t_encode_us = 0;
+     int64_t t_decode_us = 0;
+@@ -3743,6 +3748,8 @@
+     std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
+     std::wstring path_model_wide = converter.from_bytes(path_model);
+     auto fin = std::ifstream(path_model_wide, std::ios::binary);
++#elif defined(__MINGW32__)
++    auto fin = std::ifstream(std::filesystem::u8path(path_model), std::ios::binary);
+ #else
+     auto fin = std::ifstream(path_model, std::ios::binary);
+ #endif
+@@ -6971,6 +6978,14 @@
+     return true;
+ }
+ 
++// poachicken uses one whisper state per worker.
++extern "C" void poachicken_set_overlap(whisper_context *ctx, int centiseconds) {
++    ctx->state->overlap_floor_cs = centiseconds;
++}
++extern "C" int poachicken_short_tail_first(whisper_context *ctx) {
++    return ctx->state->short_tail_first;
++}
++
+ int whisper_full_with_state(
+         struct whisper_context * ctx,
+           struct whisper_state * state,
+@@ -7029,6 +7044,7 @@
+     }
+ 
+     const int n_len = whisper_n_len_from_state(state);
++    state->short_tail_first = -1;
+     const int seek_start = params.offset_ms/10;
+     const int seek_end = params.duration_ms == 0 ? n_len : std::min(seek_start + params.duration_ms/10, n_len);
+     const int audio_len = n_samples > 0 ? (int) ((100LL * n_samples) / WHISPER_SAMPLE_RATE) : n_len;
+@@ -7784,9 +7800,53 @@
+             const auto & best_decoder = state->decoders[best_decoder_id];
+ 
+             auto seek_delta = best_decoder.seek_delta;
+-            const auto result_len = best_decoder.sequence.result_len;
+-
+-            const auto & tokens_cur = best_decoder.sequence.tokens;
++            auto result_len = best_decoder.sequence.result_len;
++
++            auto tokens_cur = best_decoder.sequence.tokens;
++            const int segment_step = seek_delta;
++            // ref: https://github.com/ggml-org/whisper.cpp/pull/2629
++            const bool max_tokens_timestamp_ending = params.max_tokens > 0 &&
++                !params.single_segment &&
++                tokens_cur.size() > (size_t) params.max_tokens;
++
++            const bool single_timestamp_ending = tokens_cur.size() > 1 &&
++                !max_tokens_timestamp_ending &&
++                tokens_cur[tokens_cur.size() - 2].id < whisper_token_beg(ctx) &&
++                tokens_cur[tokens_cur.size() - 1].id > whisper_token_beg(ctx);
++            if (single_timestamp_ending) {
++                WHISPER_LOG_DEBUG("single timestamp ending - skip entire chunk\n");
++                seek_delta = std::min(seek_end - seek, WHISPER_CHUNK_SIZE * 100);
++            }
++
++            int next_step = seek_delta;
++            seek_delta = segment_step;
++            const int cap = std::min(100*WHISPER_CHUNK_SIZE, seek_end - seek) - state->overlap_floor_cs;
++            if (state->overlap_floor_cs > 0 && next_step > cap && cap > 0 &&
++                seek + next_step + delta_min < seek_end) {
++                int last = -1, timestamp = 0;
++                bool pending_text = false;
++                for (int j = 0; j < int(tokens_cur.size()); ++j) {
++                    const auto id = tokens_cur[j].id;
++                    if (id >= whisper_token_beg(ctx)) {
++                        const int at = 2*(id - whisper_token_beg(ctx));
++                        if (at > cap) break;
++                        last = j;
++                        timestamp = at;
++                        pending_text = false;
++                    } else if (id < whisper_token_eot(ctx)) {
++                        pending_text = true;
++                    }
++                }
++                next_step = cap;
++                // Leave unfinished text to the next window. If a single phrase
++                // spans the window, keep it and re-read only the overlapping tail.
++                if (!pending_text || timestamp >= 100) {
++                    tokens_cur.resize(last + 1);
++                    result_len = std::min(result_len, last + 1);
++                    if (pending_text) next_step = timestamp;
++                    seek_delta = next_step;
++                }
++            }
+ 
+             // [EXPERIMENTAL] Token-level timestamps with DTW
+             const auto n_segments_before = state->result_all.size();
+@@ -7933,19 +7993,11 @@
+                 }
+             }
+ 
+-            // ref: https://github.com/ggml-org/whisper.cpp/pull/2629
+-            const bool max_tokens_timestamp_ending = params.max_tokens > 0 &&
+-                !params.single_segment &&
+-                tokens_cur.size() > (size_t) params.max_tokens;
+-
+-            const bool single_timestamp_ending = tokens_cur.size() > 1 &&
+-                !max_tokens_timestamp_ending &&
+-                tokens_cur[tokens_cur.size() - 2].id < whisper_token_beg(ctx) &&
+-                tokens_cur[tokens_cur.size() - 1].id > whisper_token_beg(ctx);
+-            if (single_timestamp_ending) {
+-                WHISPER_LOG_DEBUG("single timestamp ending - skip entire chunk\n");
+-                seek_delta = std::min(seek_end - seek, WHISPER_CHUNK_SIZE * 100);
+-            }
++            if (seek > seek_start && seek_end - seek <= 200 && state->short_tail_first < 0 &&
++                state->result_all.size() > n_segments_before) {
++                state->short_tail_first = int(n_segments_before);
++            }
++            seek_delta = next_step;
+ 
+             // update audio window
+             seek += seek_delta;

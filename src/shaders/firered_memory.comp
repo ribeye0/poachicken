@@ -1,0 +1,16 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x=128) in;
+layout(set=0,binding=0,std430) buffer HalfBuffer { float16_t data[]; };
+layout(push_constant) uniform Push {uint src, weights, bias, dst, k, n, frames, flags, residual, future;} p;
+void main() {
+    uint row=gl_WorkGroupID.x, ch=gl_LocalInvocationIndex;
+    uint pos=row*128+ch;float acc=float(data[p.src+pos]);
+    for(uint tap=0;tap<20;tap++){
+        uint back=19-tap, ahead=tap+1;
+        if(row>=back) acc=fma(float(data[p.src+pos-back*128]),float(data[p.weights+tap*128+ch]),acc);
+        if(row+ahead<p.frames) acc=fma(float(data[p.src+pos+ahead*128]),float(data[p.future+tap*128+ch]),acc);
+    }
+    if(p.flags!=0)acc+=float(data[p.residual+pos]);
+    data[p.dst+pos]=float16_t(acc);
+}

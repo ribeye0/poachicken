@@ -1,0 +1,27 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#pragma use_vulkan_memory_model
+layout(local_size_x=32) in;
+layout(set=0,binding=0,std430) buffer HalfBuffer { float16_t data[]; };
+layout(push_constant) uniform Push {uint src, weights, bias, dst, k, n, frames, flags, residual, future;} p;
+shared float tile[256];
+void main() {
+    uint row=gl_WorkGroupID.y*16, col=gl_WorkGroupID.x*16;
+    coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator> c=coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>(0.0);
+    for(uint i=0;i<p.k;i+=16) {
+        coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA> a;
+        coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB> b;
+        coopMatLoad(a,data,p.src+row*p.k+i,p.k,gl_CooperativeMatrixLayoutRowMajor);
+        coopMatLoad(b,data,p.weights+i*p.n+col,p.n,gl_CooperativeMatrixLayoutRowMajor);
+        c=coopMatMulAdd(a,b,c);
+    }
+    coopMatStore(c,tile,0,16,gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+    for(uint j=gl_LocalInvocationIndex;j<256;j+=32) {
+        uint ch=col+j%16;
+        float val=tile[j]+float(data[p.bias+ch]);
+        data[p.dst+(row+j/16)*p.n+ch]=float16_t((p.flags&1)!=0?max(val,0.0):val);
+    }
+}

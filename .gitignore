@@ -1,0 +1,12 @@
+/.local/
+/build*/
+/dist/
+/models/
+/cache/
+/data/
+/sub/
+__pycache__/
+.venv/
+.env
+.env.*
+!.env.example

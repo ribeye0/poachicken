@@ -1,0 +1,15 @@
+FireRedVAD offline model and reference implementation
+Copyright 2026 Xiaohongshu (authors Kaituo Xu and Wenpeng Li).
+Apache License 2.0. See ../Apache-2.0.txt.
+
+Model source: https://huggingface.co/FireRedTeam/FireRedVAD/tree/7990aaccc6b7aec1e527743bd30201f2c4a03b8c/VAD
+The bundled firered-vad.bin repacks the offline network weights and CMVN
+statistics for native CPU inference. See scripts/export_firered.py.
+
+kaldi-native-fbank 1.22.3: Copyright 2022 Xiaomi Corporation and contributors.
+Apache License 2.0. https://github.com/csukuangfj/kaldi-native-fbank
+
+KissFFT: Copyright (c) 2003-2010 Mark Borgerding. See KissFFT-BSD.txt.
+Eigen 3.4.0: https://gitlab.com/libeigen/eigen/-/tree/3.4.0
+The Eigen headers used for inference are available under the MPL 2.0
+(see Eigen-MPL2.txt) and permissive licenses noted in the upstream headers.
