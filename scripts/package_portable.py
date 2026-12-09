@@ -1,5 +1,6 @@
 """Assemble a portable x86-64 release from built executables and redistributable runtimes."""
 import argparse
+import mmap
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,21 @@ def copy(source, target):
 
 def output(*args):
     return subprocess.check_output(args, text=True)
+
+
+def check_windows_build_paths(package):
+    prefixes = set()
+    for root in (ROOT, Path.home()):
+        if root == root.parent:
+            continue
+        for separator in ("/", "\\"):
+            prefix = root.as_posix().replace("/", separator) + separator
+            prefixes.update(prefix.encode(encoding) for encoding in ("utf-8", "utf-16-le"))
+    for path in package.rglob("*"):
+        if path.suffix.lower() in {".exe", ".dll"}:
+            with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                if any(data.find(prefix) >= 0 for prefix in prefixes):
+                    raise RuntimeError(f"Local build path in {path.relative_to(package)}; rebuild with path remapping")
 
 
 def bundle_linux(stage, binaries, qt):
@@ -147,12 +163,15 @@ def make_package(a):
         copy(a.ffmpeg / "LICENSE.txt", stage / "licenses/FFmpeg.txt")
         if a.extra_licenses:
             shutil.copytree(a.extra_licenses, stage / "licenses/redistributed")
+        copy(ROOT / "LICENSE", stage / "licenses/Poachicken-MIT.txt")
+        copy(ROOT / "docs/third-party-sources.md", stage / "licenses/third-party-sources.md")
         copy(a.whisper_license, stage / "licenses/whisper.cpp.txt")
         copy(a.kaldi_license, stage / "licenses/kaldi-native-fbank.txt")
         for license_file in (ROOT / "assets").rglob("*.txt"):
             copy(license_file, stage / "licenses" / license_file.name)
         out = Path(tmp) / archive_name
         if win:
+            check_windows_build_paths(package)
             with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
                 for file in sorted(package.rglob("*")):
                     if file.is_file() or file == package / "models":

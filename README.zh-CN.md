@@ -158,3 +158,5 @@ python3 scripts/benchmark_clip.py build/bin/poachicken-cli track1-6s-36s.wav
 ## 许可证
 
 Poachicken 采用 [MIT License](LICENSE)。第三方组件与模型依各自的许可条款使用。
+
+[免安装包的 FFmpeg、Qt 源码与 Go 许可](docs/third-party-sources.md)

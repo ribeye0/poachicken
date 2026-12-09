@@ -135,6 +135,10 @@ python scripts/smoke_batch.py build/bin/poachicken-cli
 
 先建置桌面目標 `poachicken`，再執行 `python3 scripts/package_portable.py --help` 查看打包輸入。打包階段使用 Python 3.11 以上與 Go 1.22 以上（編譯獨立更新助手）；使用者執行發行包無需 Python。Linux 在 Ubuntu 24.04 x86-64 建置環境執行打包工具，使用 `ldd` 收集相依庫並以 `patchelf` 設定相對搜尋路徑。Windows 可從 Linux 交叉打包，用 GNU `objdump` 收集 PE 相依 DLL。`--compiler-bin` 應指向實際編譯程式的 GCC runtime，而 `--dll-dir` 指向與 Qt 相符的 MSYS2 mingw64/bin。兩版使用 FFmpeg-Builds 的 LGPL 靜態版（含 bin/ 和 LICENSE.txt）、OpenCC 的 s2tw 設定及配套字典、Noto Sans CJK Regular TTC。壓縮包不含 Whisper 權重。壓縮檔測試應先解壓至獨立目錄，以新的使用者設定啟動，並檢查中文路徑、首次下載與快取後的離線啟動、資料夾拖放以及 CPU 回退。
 
+Windows 交叉建置時，請為 Vulkan、CPU 工作程序及自行建置的 OpenCC 一併設定 GCC 的 `-ffile-prefix-map=實際路徑=相對名稱`。這項設定要套用至 C 和 C++，涵蓋專案、建置目錄與外部依賴，避免 `__FILE__` 將私人路徑寫進執行檔。打包時也會檢查 EXE 與 DLL 中的專案和家目錄路徑。
+
+更新發行版依賴時，請同步核對[第三方原始碼取得說明](third-party-sources.md)與 Go 授權。
+
 ### 發布可由介面安裝的更新
 
 1. 在 `VERSION` 填入新的三段數字版本（例如 `0.1.1`），再建置 GUI、CPU 與 Vulkan 工作程序及兩個完整免安裝包。更新助手預設查詢 `ribeye0/poachicken`。若使用獨立的發行倉庫，從第一版開始就在打包時加上 `--release-repo OWNER/REPO`。
