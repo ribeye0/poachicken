@@ -16,7 +16,7 @@ Poachicken 使用“海南鸡饭”Whisper 模型，能直接把日语音频翻�
 
 [Windows／Linux 免安装包与启动方式](#使用说明) · [免安装版的数据位置](#免安装版的数据位置)
 
-![Poachicken 简体中文界面，显示日语音频翻译成中文字幕的设置](docs/images/demo_01_chs.webp)
+![Poachicken 简体中文界面，显示日语音频翻译成中文字幕的设置](docs/images/poachicken-0.1.2-zh-cn.webp)
 
 ## 特色
 
