@@ -535,7 +535,9 @@ static int execute(QCommandLineParser &p) {
     bool scanned = false;
     auto sortedFormats = formats;
     sortedFormats.sort();
-    BatchReceipts receipts({1,taskName,mode,fileIdentity(QFileInfo(model)),p.value("track"),
+    // Translations produced before the adjacent-cue review need to be processed again.
+    const int outputRevision = quality && task == SubtitleTask::Translate ? 2 : 1;
+    BatchReceipts receipts({outputRevision,taskName,mode,fileIdentity(QFileInfo(model)),p.value("track"),
                             p.isSet("traditional"),p.isSet("vad-cpu") ? "cpu" : p.value("vad"),
                             receiptFilePath(destination.directory),QJsonArray::fromStringList(sortedFormats)});
     QHash<QString,QString> receiptPaths;

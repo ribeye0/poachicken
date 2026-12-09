@@ -2,6 +2,7 @@
 #include "qualitywindows.h"
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 struct Line : Cue {
@@ -67,6 +68,69 @@ bool corroborate(const Line &line, QList<Line> &confirmation) {
     confirmation.removeAt(best);
     return true;
 }
+
+QString normalizedWording(const QString &text) {
+    QString words = letters(text.normalized(QString::NormalizationForm_KC));
+    for (const auto &[from, to] : {std::pair{"您", "你"}, {"前輩", "前辈"}, {"学长", "前辈"},
+                                  {"怎麼", "怎么"}, {"為什麼", "为什么"}, {"为何", "为什么"},
+                                  {"抱歉", "对不起"}, {"不好意思", "对不起"}, {"多谢", "谢谢"}})
+        words.replace(QString::fromUtf8(from), QString::fromUtf8(to));
+    return words;
+}
+
+double wordingSimilarity(const QString &a, const QString &b) {
+    if (std::min(a.size(), b.size()) < 2) return 0;
+    if (a == b) return 1;
+    // Recognize reordered phrases only when both characters and adjacent pairs agree.
+    if (a.size() == b.size() && a.size() >= 4 && std::is_permutation(a.begin(), a.end(), b.begin())) {
+        qsizetype sharedPairs = 0;
+        for (qsizetype i = 1; i < a.size(); ++i)
+            if (b.contains(a.mid(i - 1, 2))) ++sharedPairs;
+        if (2 * sharedPairs >= a.size() - 1) return 1;
+    }
+    return similarity(a, b);
+}
+
+QList<Cue> reviewAdjacentTranslations(const QList<Cue> &cues, const QList<SpeechSpan> &speech,
+                                      whisper_context *ctx, whisper_full_params params, const float *samples,
+                                      int count, const std::function<void()> &checkCancel) {
+    QList<Cue> kept;
+    qsizetype span = 0;
+    for (qsizetype i = 0; i < cues.size(); ++i) {
+        checkCancel();
+        const Cue &cue = cues[i];
+        kept.append(cue);
+        while (span < speech.size() && speech[span].end <= cue.start) ++span;
+        if (i + 1 == cues.size() || span == speech.size() || speech[span].begin < cue.end) continue;
+
+        const Cue &next = cues[i + 1];
+        if (next.start - cue.end > 2000) continue;
+        auto nextSpeech = span;
+        while (nextSpeech < speech.size() && speech[nextSpeech].end <= next.start) ++nextSpeech;
+        if (nextSpeech == speech.size() || speech[nextSpeech].begin >= next.end) continue;
+        const QString firstWords = normalizedWording(cue.text);
+        const QString nextWords = normalizedWording(next.text);
+        if (wordingSimilarity(firstWords, nextWords) < 0.82) continue;
+
+        // Keep the two review clips disjoint so the later utterance cannot confirm the first.
+        const int firstStart = int(std::max<qint64>(i ? cues[i - 1].end : 0, cue.start - 350));
+        const int firstEnd = int(std::min<qint64>({next.start, speech[span].begin, cue.end + 350}));
+        const int nextStart = int(std::max<qint64>(firstEnd, next.start - 350));
+        const int nextEnd = int(std::min<qint64>({count / 16, next.end + 500,
+                                                  i + 2 < cues.size() ? cues[i + 2].start : next.end + 500}));
+        if (firstEnd - firstStart < 1100 || nextEnd - nextStart < 1100) continue;
+        const auto firstRead = decode(ctx, params, samples, count, firstStart, firstEnd, checkCancel);
+        if (std::any_of(firstRead.begin(), firstRead.end(), [&](const Line &line) {
+            const QString words = normalizedWording(line.text);
+            return wordingSimilarity(words, firstWords) >= 0.60 || wordingSimilarity(words, nextWords) >= 0.60;
+        })) continue;
+        const auto nextRead = decode(ctx, params, samples, count, nextStart, nextEnd, checkCancel);
+        if (std::any_of(nextRead.begin(), nextRead.end(), [&](const Line &line) {
+            return wordingSimilarity(normalizedWording(line.text), nextWords) >= 0.70;
+        })) kept.removeLast();
+    }
+    return kept;
+}
 } // namespace
 
 QList<Cue> translateQuality(whisper_context *ctx, whisper_full_params params, const float *samples,
@@ -100,5 +164,6 @@ QList<Cue> translateQuality(whisper_context *ctx, whisper_full_params params, co
         }
         progress(int(qint64(w.end)*100/duration));
     }
+    if (params.translate) return reviewAdjacentTranslations(cues, speech, ctx, params, samples, count, checkCancel);
     return cues;
 }
