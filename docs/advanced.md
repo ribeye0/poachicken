@@ -138,8 +138,16 @@ python scripts/smoke_batch.py build/bin/poachicken-cli
 ### 發布可由介面安裝的更新
 
 1. 在 `VERSION` 填入新的三段數字版本（例如 `0.1.1`），再建置 GUI、CPU 與 Vulkan 工作程序及兩個完整免安裝包。更新助手預設查詢 `ribeye0/poachicken`。若使用獨立的發行倉庫，從第一版開始就在打包時加上 `--release-repo OWNER/REPO`。
-2. 以發行私鑰分別簽署兩個完整包。私鑰由維護者離線保管，更新助手內嵌 `updater/release-public.pem` 驗證簽章。以 Windows 包為例，執行 `python scripts/sign_update.py dist/poachicken-windows-x64.zip --key /path/to/ed25519.pem`。Linux 包使用相同指令並換成對應的 tar.gz。
-3. 在發行倉庫建立與版本一致的正式 Release（例如 `v0.1.1`），將 Windows 和 Linux 完整包加入 Assets，再發布為 Latest。首版 v0.1.0 僅提供這兩個包。日後若要讓已下載的 v0.1.0 從介面升級，該版本的更新助手會從目標 Release 的 Assets 讀取對應平台的 `.update.json` 簽章資料。程式內更新選用完整包，使 Qt、FFmpeg 及其他執行元件一併更新。
+2. 準備好兩個完整包及 Markdown 發行說明後，在專案根目錄執行下列指令。簽署工具讀取 `VERSION`，以 Ed25519 分別簽署版本、平台檔名、大小和 SHA-256。工具會把兩筆簽章寫入發行說明的 HTML 註解。重新打包後，請以相同指令更新簽章。
+3. 發布時用簽好的說明檔作為 Release 內文，並將兩個完整包加入 Assets。以下以 `VERSION` 對應的 Git 標籤發布為 Latest。
+
+```sh
+python3 scripts/sign_update.py dist --key /path/to/ed25519.pem --notes release-notes.md
+gh release create "v$(cat VERSION)" --target "$(git rev-parse HEAD)" --latest --notes-file release-notes.md \
+  dist/poachicken-windows-x64.zip dist/poachicken-linux-x64.tar.gz
+```
+
+已下載初版 v0.1.0 的使用者，請手動下載重新打包的 v0.1.0 一次，以取得支援 Release 說明簽章的更新助手。關閉程式後，從完整包複製啟動檔並以新版 `app/` 取代舊版 `app/`，保留原有的 `models/`、`data/` 和 `cache/`。之後即可從介面檢查、下載及安裝採用此簽章格式的更新。
 
 公開 Release 可匿名檢查。私有測試倉庫需要有讀取權限，可在啟動程式的環境提供 `POACHICKEN_GITHUB_TOKEN`，助手只向 GitHub API 提交憑證。一般使用者發行版宜使用可匿名讀取的 Release。
 

@@ -88,6 +88,7 @@ type asset struct {
 }
 type release struct {
 	Tag        string `json:"tag_name"`
+	Body       string `json:"body"`
 	Draft      bool
 	Prerelease bool
 	Assets     []asset
@@ -155,28 +156,39 @@ func (r release) find(name string) (asset, error) {
 func (f feed) openAsset(a asset) (io.ReadCloser, error) {
 	return f.get(fmt.Sprintf("/releases/assets/%d", a.ID), "application/octet-stream")
 }
-func (f feed) metadata(r release, current string) (manifest, asset, error) {
-	var m manifest
-	a, err := r.find(packageBase() + ".update.json")
-	if err != nil {
-		return m, asset{}, err
-	}
-	b, err := f.openAsset(a)
-	if err != nil {
-		return m, asset{}, err
-	}
-	defer b.Close()
-	if err = json.NewDecoder(io.LimitReader(b, 8192)).Decode(&m); err != nil {
-		return m, asset{}, err
-	}
+
+const metadataMarker = "<!-- poachicken-update-v1"
+
+func (r release) metadata(current string) (manifest, asset, error) {
 	file, err := r.find(archiveName())
 	if err != nil {
-		return m, file, err
+		return manifest{}, asset{}, err
 	}
-	if r.Tag != m.Version || file.Size != m.Size {
-		return m, file, errors.New("release assets do not match")
+	_, after, found := strings.Cut(r.Body, metadataMarker)
+	if !found || strings.Contains(after, metadataMarker) {
+		return manifest{}, file, errors.New("expected one signed update block in release notes")
 	}
-	return m, file, m.validate(current)
+	payload, _, closed := strings.Cut(after, "-->")
+	if !closed || len(payload) > 8192 {
+		return manifest{}, file, errors.New("invalid update block in release notes")
+	}
+	var records []manifest
+	if err := json.Unmarshal([]byte(payload), &records); err != nil {
+		return manifest{}, file, fmt.Errorf("invalid update block: %w", err)
+	}
+	var selected manifest
+	for _, record := range records {
+		if record.Name == file.Name {
+			if selected.Name != "" {
+				return manifest{}, file, errors.New("duplicate signed update metadata")
+			}
+			selected = record
+		}
+	}
+	if selected.Version != r.Tag || selected.Size != file.Size {
+		return manifest{}, file, errors.New("signed metadata does not match release")
+	}
+	return selected, file, selected.validate(current)
 }
 func atomicWrite(file string, data []byte) error {
 	t, err := os.CreateTemp(filepath.Dir(file), ".write-*")

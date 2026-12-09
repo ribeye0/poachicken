@@ -84,7 +84,7 @@ func run(args []string) error {
 		emit(map[string]any{"event": "current"})
 		return nil
 	}
-	m, a, err := feed.metadata(r, current)
+	m, a, err := r.metadata(current)
 	if err != nil {
 		return err
 	}

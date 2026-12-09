@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,13 +46,20 @@ func TestReleaseDownload(t *testing.T) {
 	dir := t.TempDir()
 	data := []byte("release payload")
 	m := signedFixture(t, data)
-	r := release{Tag: "v1.10.0", Assets: []asset{{ID: 1, Name: packageBase() + ".update.json"}, {ID: 2, Name: m.Name, Size: m.Size}}}
+	other := manifest{Name: "poachicken-windows-x64.zip"}
+	if runtime.GOOS == "windows" {
+		other.Name = "poachicken-linux-x64.tar.gz"
+	}
+	records, err := json.Marshal([]manifest{other, m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := release{Tag: "v1.10.0", Body: "Notes\r\n" + metadataMarker + "\r\n" + string(records) + "\r\n-->",
+		Assets: []asset{{ID: 1, Name: other.Name}, {ID: 2, Name: m.Name, Size: m.Size}}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
 		case "/releases/latest":
-			json.NewEncoder(w).Encode(map[string]any{"tag_name": r.Tag, "assets": r.Assets})
-		case "/releases/assets/1":
-			json.NewEncoder(w).Encode(m)
+			json.NewEncoder(w).Encode(r)
 		case "/releases/assets/2":
 			w.Write(data)
 		default:
@@ -64,9 +72,24 @@ func TestReleaseDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta, a, err := f.metadata(got, "1.9.9")
+	meta, a, err := got.metadata("1.9.9")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"missing block":      "No metadata",
+		"unclosed block":     strings.TrimSuffix(got.Body, "-->"),
+		"duplicate blocks":   got.Body + got.Body,
+		"duplicate platform": strings.Replace(got.Body, other.Name, m.Name, 1),
+		"wrong platform":     strings.Replace(got.Body, m.Name, other.Name, 1),
+		"wrong version":      strings.ReplaceAll(got.Body, m.Version, "1.11.0"),
+		"altered digest":     strings.ReplaceAll(got.Body, m.SHA256, strings.Repeat("0", 64)),
+	} {
+		invalid := got
+		invalid.Body = body
+		if _, _, err := invalid.metadata("1.9.9"); err == nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ready.json")); !os.IsNotExist(err) {
 		t.Fatal("check downloaded an update")
