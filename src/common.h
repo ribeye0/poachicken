@@ -2,6 +2,7 @@
 #include "storagepaths.h"
 
 inline const QString defaultDownloadSource = QStringLiteral("auto");
+inline const QString defaultProcessingMode = QStringLiteral("quality");
 
 enum class SubtitleTask { Translate, Transcribe };
 

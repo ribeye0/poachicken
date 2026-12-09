@@ -152,14 +152,21 @@ QList<SpeechSpan> segment(const qint16 *samples, int count, const std::function<
 
 } // namespace
 
-QList<SpeechSpan> detectSpeech(const qint16 *samples, int count, const QString &device,
+FireRedVad::FireRedVad() = default;
+FireRedVad::~FireRedVad() = default;
+
+void FireRedVad::releaseDevice() {
+#ifdef POACHICKEN_VAD_VULKAN
+    gpu.reset();
+    previousDevice.clear();
+#endif
+}
+
+QList<SpeechSpan> FireRedVad::detectSpeech(const qint16 *samples, int count, const QString &device,
                               const std::function<void()> &checkCancel, QString &backend) {
     static const Model model;
     backend = "CPU FP32";
 #ifdef POACHICKEN_VAD_VULKAN
-    // A CLI worker handles successive files on one selected device.
-    static thread_local QString previousDevice;
-    static thread_local std::unique_ptr<firered_vk::Device> gpu;
     try {
         if (previousDevice != device) {
             gpu.reset();

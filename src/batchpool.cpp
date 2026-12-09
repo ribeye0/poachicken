@@ -25,6 +25,18 @@ struct Pool {
     QTemporaryDir scratch{workDirTemplate()};
     std::vector<std::unique_ptr<Worker>> workers;
     QString marker() const { return scratch.filePath("stop"); }
+    void finish() {
+        // EOF lets every worker release its engine. A "done" event only covers the file.
+        for (auto &w : workers)
+            if (!w->retired) w->process.closeWriteChannel();
+        for (auto &w : workers) {
+            if (w->retired) continue;
+            auto &p = w->process;
+            if ((p.state() != QProcess::NotRunning && !p.waitForFinished(15000)) ||
+                p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0)
+                throw std::runtime_error("批次工作程序意外結束。");
+        }
+    }
     ~Pool() {
         // Wake idle workers with EOF; active workers also observe this marker.
         if (!scratch.isValid()) return;
@@ -143,6 +155,9 @@ PoolResult runPool(QList<PoolJob> jobs, const QStringList &workerArgs, const QSt
             if (w.process.state() == QProcess::NotRunning || w.process.waitForFinished(0)) {
                 if (w.process.bytesAvailable())
                     continue; // drain the final message before retirement
+                if (w.job < 0 && !stopping.isValid() &&
+                    (w.process.exitStatus() != QProcess::NormalExit || w.process.exitCode() != 0))
+                    throw std::runtime_error("批次工作程序意外結束。");
                 if (w.job >= 0) {
                     if (!stopping.isValid() && w.loading)
                         pending.prepend(w.job);
@@ -196,5 +211,6 @@ PoolResult runPool(QList<PoolJob> jobs, const QStringList &workerArgs, const QSt
     }
     if (stopping.isValid())
         throw std::runtime_error("已取消");
+    pool.finish();
     return result;
 }

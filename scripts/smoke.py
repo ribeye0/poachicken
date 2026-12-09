@@ -32,7 +32,8 @@ def main():
             raise RuntimeError(result.stdout + result.stderr)
         events = [json.loads(line) for line in result.stdout.splitlines()]
         running = next(e for e in events if e["event"] == "running")
-        assert running["mode"] == "speed" and running["backend"].startswith("Vulkan"), running
+        assert running["mode"] == "quality" and running["backend"].startswith("Vulkan"), running
+        assert any(e["event"] == "vad" for e in events), events
         assert running["task"] == (args.task or "translate"), running
         done = events[-1]
         assert done["event"] == "done" and done["cues"] > 0, done

@@ -37,7 +37,7 @@ def main():
         except OSError:
             pass  # Creating symlinks can require additional privileges on Windows.
 
-        result = subprocess.run([cli,"--mode","quality","--format","srt,vtt,lrc",root],
+        result = subprocess.run([cli,"--format","srt,vtt,lrc",root],
                                 capture_output=True,encoding="utf-8",timeout=180)
         events = [json.loads(line) for line in result.stdout.splitlines()]
         summary = events[-1]

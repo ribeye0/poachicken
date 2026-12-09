@@ -262,6 +262,7 @@ struct Engine {
     Device device;
     BackendEvidence evidence;
     QString vadDevice;
+    FireRedVad vad;
     SubtitleTask task;
     std::vector<whisper_token> prunedTokens;
     int threads = 1;
@@ -273,6 +274,8 @@ struct Engine {
         whisper_log_set(engineLog,&evidence);
     }
     ~Engine() {
+        // Finish Vulkan cleanup while the runtime and its driver are still active.
+        vad.releaseDevice();
         ctx.reset();
         whisper_log_set(nullptr,nullptr);
     }
@@ -299,6 +302,7 @@ struct Engine {
     void switchToCpu() {
         checkCancel();
         event({{"event","fallback"},{"from",device.description},{"to","CPU"}});
+        vad.releaseDevice();
         ctx.reset();
         device = Device{};
         evidence = {};
@@ -368,7 +372,7 @@ static void transcribeOnce(const QFileInfo &input, int track, Engine &engine, co
         auto pcm=vadPcm.map(0,vadPcm.size());
         if (!pcm) fail("無法讀取音軌暫存檔。");
         QString vadBackend;
-        const auto speech=detectSpeech(reinterpret_cast<const qint16 *>(pcm),count,engine.vadDevice,checkCancel,vadBackend);
+        const auto speech=engine.vad.detectSpeech(reinterpret_cast<const qint16 *>(pcm),count,engine.vadDevice,checkCancel,vadBackend);
         event({{"event","vad"},{"backend",vadBackend},{"segments",speech.size()}});
         vadPcm.unmap(pcm);
         vadPcm.close();
@@ -799,7 +803,7 @@ int main(int argc, char **argv) {
         {"track","音軌的 stream index","index"},{"model","GGML 模型","bin"},{"format","輸出格式，可複選（預設 vtt，例如 vtt,srt,lrc）","formats"},{"output","單一輸出的檔案路徑，或多格式的共同檔名","path"},
         {"output-dir","集中儲存字幕的資料夾（自動建立）","directory"},{"cancel-file","取消工作訊號檔","path"}});
     p.addOption({"task","translate 產生中文字幕，transcribe 使用 whisper-ja-760M 產生日文原文","task","translate"});
-    p.addOption({"mode","處理模式：speed（速度優先）或 quality（品質優先）","mode","speed"});
+    p.addOption({"mode","處理模式：quality（品質優先，預設）或 speed（速度優先）","mode",defaultProcessingMode});
     p.addOption({"vad-cpu","品質模式使用 CPU FP32 執行 FireRedVAD"});
     p.addOption({"download-source","模型下載來源：auto（預設，Hugging Face 優先）、huggingface 或 modelscope（大陸可直連）","source",defaultDownloadSource});
     p.addOption({"import-model","匯入 GGML 模型到模型資料夾","bin"});

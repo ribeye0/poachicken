@@ -463,18 +463,6 @@
       <translation>准备翻译模型</translation>
     </message>
     <message>
-      <source>處理模式</source>
-      <translation>处理模式</translation>
-    </message>
-    <message>
-      <source>品質優先（使用FireRedVAD）</source>
-      <translation>质量优先（使用FireRedVAD）</translation>
-    </message>
-    <message>
-      <source>速度優先（不使用VAD）</source>
-      <translation>速度优先（不使用VAD）</translation>
-    </message>
-    <message>
       <source>處理模式須為 quality 或 speed。</source>
       <translation>处理模式须为 quality 或 speed。</translation>
     </message>
@@ -503,8 +491,8 @@
       <translation>批量进程数上限</translation>
     </message>
     <message>
-      <source>品質模式語音偵測</source>
-      <translation>质量模式语音检测</translation>
+      <source>FireRedVAD 運算裝置</source>
+      <translation>FireRedVAD 计算设备</translation>
     </message>
     <message>
       <source>自動</source>

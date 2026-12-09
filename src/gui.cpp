@@ -106,6 +106,8 @@ public:
         modelSummary->addWidget(&modelState,1);
         manageModel.setCheckable(true);
         modelSummary->addWidget(&manageModel);
+        advanced.setCheckable(true);
+        modelSummary->addWidget(&advanced);
         layout->addLayout(modelSummary);
         auto *modelOptions = new QVBoxLayout(&modelPanel);
         modelOptions->setContentsMargins(0,0,0,0);
@@ -130,16 +132,6 @@ public:
         modelOptions->addLayout(sourceRow);
         layout->addWidget(&modelPanel);
         connect(&manageModel,&QPushButton::toggled,this,[this]{ updateButtons(); });
-        advanced.setCheckable(true);
-        auto *settingsRow = new QHBoxLayout;
-        settingsRow->addWidget(&modeLabel);
-        mode.addItem(QString{}, "speed");
-        mode.addItem(QString{}, "quality");
-        mode.setCurrentIndex(std::max(0,mode.findData(prefs.value("processingMode","speed"))));
-        settingsRow->addWidget(&mode);
-        settingsRow->addStretch();
-        settingsRow->addWidget(&advanced);
-        layout->addLayout(settingsRow);
         connect(&downloadSource,&QComboBox::currentIndexChanged,this,[this] {
             prefs.setValue("downloadSource",downloadSource.currentData());
         });
@@ -236,13 +228,6 @@ public:
             changedHardware();
         });
         updateModel();
-        connect(&mode,&QComboBox::currentIndexChanged,this,[this] {
-            prefs.setValue("processingMode",mode.currentData());
-            if (!outputs.isEmpty()) selectFiles(inputs);
-            actualDevice.clear();
-            updateButtons();
-            updateHardwareInfo();
-        });
         connect(&precision,&QComboBox::currentIndexChanged,this,[this] {
             prefs.setValue(precisionKey(),precision.currentData());
             updateModel();
@@ -405,11 +390,11 @@ private:
     UpdateControls *updates = nullptr;
     QWidget modelPanel;
     QPushButton choose, chooseDirectory, primary, cancel, repeat, refresh, chooseModel, checkModel, modelFolder, details;
-    QLabel sourceLabel, taskLabel, status, destination, title, formatLabel, storageLabel, modelLabel, modeLabel;
+    QLabel sourceLabel, taskLabel, status, destination, title, formatLabel, storageLabel, modelLabel;
     QPushButton advanced, manageModel, repairModel;
     QLabel modelState;
     QSize collapsedSize;
-    QComboBox downloadSource, subtitleTask, language, storageLocation, precision, mode;
+    QComboBox downloadSource, subtitleTask, language, storageLocation, precision;
     QList<QCheckBox *> formatBoxes;
     QTranslator catalog, qtCatalog;
     QString statusSource;
@@ -650,10 +635,6 @@ private:
         chooseDirectory.setText(ui("選擇資料夾…"));
         details.setText(ui("失敗清單"));
         formatLabel.setText(ui("輸出格式"));
-        modeLabel.setText(ui("處理模式"));
-        mode.setAccessibleName(modeLabel.text());
-        mode.setItemText(0,ui("速度優先（不使用VAD）"));
-        mode.setItemText(1,ui("品質優先（使用FireRedVAD）"));
         modelLabel.setText(ui(japanese() ? "轉錄模型" : "翻譯模型"));
         precision.setAccessibleName(modelLabel.text());
         precision.setItemText(0,ui("Q8（預設）"));
@@ -666,7 +647,7 @@ private:
         populateDownloadSources(downloadSource,prefs.value("downloadSource",defaultDownloadSource).toString());
         threadLabel.setText(ui("每程序 CPU 執行緒"));
         jobsLabel.setText(ui("批次程序數上限"));
-        vadLabel.setText(ui("品質模式語音偵測"));
+        vadLabel.setText(ui("FireRedVAD 運算裝置"));
         jobCount.setSpecialValueText(ui("自動"));
         threadCount.setSpecialValueText(ui("自動"));
         vad.setItemText(0,ui("自動"));
@@ -806,9 +787,8 @@ private:
         resetHardware.setEnabled(idle);
         threadCount.setEnabled(idle);
         jobCount.setEnabled(idle);
-        vad.setEnabled(idle && mode.currentData()=="quality");
+        vad.setEnabled(idle);
         precision.setEnabled(idle);
-        mode.setEnabled(idle);
         storageLocation.setEnabled(idle);
         for (auto *box : formatBoxes) box->setEnabled(idle);
         traditional.setEnabled(idle && !japanese() && !programPath("opencc").isEmpty());
@@ -868,7 +848,7 @@ private:
             }
             if (threadCount.value()) args << "--threads" << QString::number(threadCount.value());
             if (jobCount.value()) args << "--jobs" << QString::number(jobCount.value());
-            if (mode.currentData()=="quality") args << "--vad" << vad.currentData().toString();
+            args << "--mode" << defaultProcessingMode << "--vad" << vad.currentData().toString();
             if (useToolFolder()) args << "--output-dir" << outputFolder();
             if (!japanese() && traditional.isChecked()) args << "--traditional";
             if (batchInput()) {
@@ -877,7 +857,7 @@ private:
                 else args << "--batch-decision" << batchDecisionPath;
             }
             if (!track.isEmpty()) args << "--track" << track;
-            args << "--mode" << mode.currentData().toString() << "--format" << selectedFormats().join(',') << "--model" << model;
+            args << "--format" << selectedFormats().join(',') << "--model" << model;
             if (inputs.size() > 1) args << "--input-list" << selectionFile;
             else args << "--" << inputs.first();
         }
