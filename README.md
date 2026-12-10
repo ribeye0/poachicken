@@ -16,7 +16,7 @@ Poachicken 使用「海南雞飯」Whisper 模型直接把日語音聲直接翻�
 
 [Windows／Linux 免安裝包與啟動方式](#使用說明) · [免安裝版的資料位置](#免安裝版的資料位置)
 
-在 RTX 4070 Ti 上批次翻譯四部作品共 27 軌，Poachicken 預設 Q8 的處理速度是 TransWithAI 一般 GPU 模式的 **4.27 倍**。[查看實測](#與-transwithai-的日譯中比較)
+在 RTX 4070 Ti 上批次翻譯四部作品共 27 軌，Poachicken 預設 Q8 的處理速度是 TransWithAI 一般 GPU 模式的 **4.17 倍**。[查看實測](#與-transwithai-的日譯中比較)
 
 ![Poachicken 繁體中文介面，顯示日語音訊翻譯成中文字幕的設定](docs/images/demo_01_cht.webp)
 
@@ -88,18 +88,18 @@ poachicken/
 
 ## 與 TransWithAI 的日譯中比較
 
-在 Windows 11、RTX 4070 Ti 12 GB、Ryzen 7 5800X 上比較 Poachicken 0.1.0（含 FireRedVAD 修正）與 TransWithAI 1.10（CUDA 12.8）。兩者都用「海南雞飯」模型翻譯，並輸出 VTT、SRT 和 LRC。
+在 Windows 11、RTX 4070 Ti 12 GB、Ryzen 7 5800X 上比較 Poachicken 與 TransWithAI 1.10（CUDA 12.8）。兩者都用「海南雞飯」模型翻譯。本次 Q8 批次翻譯解除了每個視窗首個時間戳的 1 秒上限，輸出 VTT。其餘測試同時輸出 VTT、SRT 和 LRC。
 
 單檔測試從每部作品各選一軌，批次測試則逐部輸入整個資料夾，共 27 軌、6 小時 17 分 21 秒。表中為四部作品各跑一次的合計耗時（分:秒），從啟動程序計到結束，包含模型載入、推論及字幕寫入。
 
 | 工具與設定 | 單檔合計（4 軌） | 批次合計（27 軌） | 相對一般 GPU 的批次速度 |
 | --- | ---: | ---: | ---: |
-| Poachicken · Q8 + FireRedVAD | 1:47 | 5:04 | 4.27× |
+| Poachicken · Q8 + FireRedVAD | 1:47 | 5:12 | 4.17× |
 | Poachicken · F16 + FireRedVAD | 2:09 | 6:37 | 3.27× |
 | TransWithAI · 一般 GPU | 4:58 | 21:39 | 1.00× |
 | TransWithAI · 高顯存 GPU | 7:03 | 23:25 | 0.92× |
 
-批次速度以 TransWithAI 一般 GPU 的總耗時為基準。以 Q8 為例，1,299.37 秒 ÷ 304.17 秒 = **4.27 倍**。
+批次速度以 TransWithAI 一般 GPU 的總耗時為基準。以 Q8 為例，1,299.4 秒 ÷ 311.7 秒 ≈ **4.17 倍**。
 
 [查看完整測試數據與三欄字幕對照](https://onsei.cc/poachicken/benchmark/)
 
