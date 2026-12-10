@@ -94,7 +94,7 @@ poachicken/
 
 | 工具与设置 | 单文件合计（4 轨） | 批量合计（27 轨） | 相对普通 GPU 的批量速度 |
 | --- | ---: | ---: | ---: |
-| Poachicken · Q8 + FireRedVAD | 1:47 | 5:12（Poachicken v0.1.3 Q8） | 4.17× |
+| Poachicken · Q8 + FireRedVAD | 1:47 | 5:12 | 4.17× |
 | Poachicken · F16 + FireRedVAD | 2:09 | 6:37 | 3.27× |
 | TransWithAI · 普通 GPU | 4:58 | 21:39 | 1.00× |
 | TransWithAI · 高显存 GPU | 7:03 | 23:25 | 0.92× |
