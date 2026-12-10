@@ -104,7 +104,8 @@ struct Model {
     }
 };
 template<class Predict>
-QList<SpeechSpan> segment(const qint16 *samples, int count, const std::function<void()> &checkCancel, Predict predict) {
+QList<SpeechSpan> segment(const qint16 *samples, int count, const FireRedVadSettings &settings,
+                          const std::function<void()> &checkCancel, Predict predict) {
     const int frames = count<400 ? 0 : 1+(count-400)/160;
     QList<SpeechSpan> spans;
     std::array<double,5> recent{};
@@ -123,7 +124,7 @@ QList<SpeechSpan> segment(const qint16 *samples, int count, const std::function<
                 recent[i%5]=1.0/(1.0+std::exp(-double(logits(i-left,0))));
                 double sum=0;
                 for (double p:recent) sum+=p;
-                bool speech=sum>=0.4*std::min(i+1,5);
+                bool speech=sum>=settings.threshold*std::min(i+1,5);
                 if (!active) {
                     if (!speech) onset=-1;
                     else if (onset<0) onset=i;
@@ -132,7 +133,7 @@ QList<SpeechSpan> segment(const qint16 *samples, int count, const std::function<
                     silence=-1;
                 } else if (silence<0) {
                     silence=i;
-                } else if (i-silence>=35) {
+                } else if ((i-silence)*10>=settings.silenceMs) {
                     spans.append({std::max(0,onset-5)*10,i*10});
                     active=false;
                     onset=silence=-1;
@@ -163,7 +164,7 @@ void FireRedVad::releaseDevice() {
 }
 
 QList<SpeechSpan> FireRedVad::detectSpeech(const qint16 *samples, int count, const QString &device,
-                              const std::function<void()> &checkCancel, QString &backend) {
+                              const FireRedVadSettings &settings, const std::function<void()> &checkCancel, QString &backend) {
     static const Model model;
     backend = "CPU FP32";
 #ifdef POACHICKEN_VAD_VULKAN
@@ -179,7 +180,7 @@ QList<SpeechSpan> FireRedVad::detectSpeech(const qint16 *samples, int count, con
             }
         }
         if (gpu && count>=400) {
-            auto spans=segment(samples,count,checkCancel,[&](const qint16 *pcm, int frames) {
+            auto spans=segment(samples,count,settings,checkCancel,[&](const qint16 *pcm, int frames) {
                 const auto x=model.features(pcm,frames);
                 Matrix result(frames,1);
                 gpu->predict(x.data(),frames,result.data());
@@ -197,7 +198,7 @@ QList<SpeechSpan> FireRedVad::detectSpeech(const qint16 *samples, int count, con
 #else
     Q_UNUSED(device);
 #endif
-    return segment(samples,count,checkCancel,[](const qint16 *pcm,int frames) {
+    return segment(samples,count,settings,checkCancel,[](const qint16 *pcm,int frames) {
         return model.predict(model.features(pcm,frames));
     });
 }

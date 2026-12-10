@@ -659,5 +659,14 @@
     <message><source>找不到可存取的正式版本。</source><translation>找不到可访问的正式版本。</translation></message>
     <message><source>無法準備更新助手。</source><translation>无法准备更新助手。</translation></message>
     <message><source>無法啟動更新助手。</source><translation>无法启动更新助手。</translation></message>
+    <message><source>FireRedVAD 偵測參數</source><translation>FireRedVAD 检测参数</translation></message>
+    <message><source>偵測參數…</source><translation>检测参数…</translation></message>
+    <message><source>語音門檻</source><translation>语音阈值</translation></message>
+    <message><source>調低可偵測較小聲的台詞，也較容易把雜音算作語音。</source><translation>调低可以检测到较轻的台词，也更容易把杂音当作语音。</translation></message>
+    <message><source>分段靜音時長</source><translation>分段静音时长</translation></message>
+    <message><source>停頓達到這個時長才結束語音段。調高可讓短暫停頓留在同一段。</source><translation>停顿达到此时长才结束语音段。调高可让短暂停顿留在同一段。</translation></message>
+    <message><source> 毫秒</source><translation> 毫秒</translation></message>
+    <message><source>還原預設值</source><translation>恢复默认值</translation></message>
+    <message><source>套用</source><translation>应用</translation></message>
 </context>
 </TS>

@@ -263,6 +263,7 @@ struct Engine {
     BackendEvidence evidence;
     QString vadDevice;
     FireRedVad vad;
+    FireRedVadSettings vadSettings;
     SubtitleTask task;
     std::vector<whisper_token> prunedTokens;
     int threads = 1;
@@ -372,8 +373,9 @@ static void transcribeOnce(const QFileInfo &input, int track, Engine &engine, co
         auto pcm=vadPcm.map(0,vadPcm.size());
         if (!pcm) fail("無法讀取音軌暫存檔。");
         QString vadBackend;
-        const auto speech=engine.vad.detectSpeech(reinterpret_cast<const qint16 *>(pcm),count,engine.vadDevice,checkCancel,vadBackend);
-        event({{"event","vad"},{"backend",vadBackend},{"segments",speech.size()}});
+        const auto speech=engine.vad.detectSpeech(reinterpret_cast<const qint16 *>(pcm),count,engine.vadDevice,engine.vadSettings,checkCancel,vadBackend);
+        event({{"event","vad"},{"backend",vadBackend},{"segments",speech.size()},
+               {"threshold",engine.vadSettings.threshold},{"silence_ms",engine.vadSettings.silenceMs}});
         vadPcm.unmap(pcm);
         vadPcm.close();
         vadPcm.remove();
@@ -535,11 +537,25 @@ static int execute(QCommandLineParser &p) {
     bool scanned = false;
     auto sortedFormats = formats;
     sortedFormats.sort();
+    FireRedVadSettings vadSettings;
+    bool valid = false;
+    vadSettings.threshold = p.value("vad-threshold").toDouble(&valid);
+    if (!valid || !(vadSettings.threshold >= 0 && vadSettings.threshold <= 1))
+        fail("--vad-threshold 須為 0 到 1 之間的數值。");
+    vadSettings.silenceMs = p.value("vad-silence-ms").toInt(&valid);
+    if (!valid || vadSettings.silenceMs < FireRedVadSettings::minSilenceMs || vadSettings.silenceMs > FireRedVadSettings::maxSilenceMs)
+        fail("--vad-silence-ms 須為 10 到 2000 之間的整數。");
     // Regenerate quality translations with unrestricted initial timestamps.
     const int outputRevision = quality && task == SubtitleTask::Translate ? 4 : 1;
-    BatchReceipts receipts({outputRevision,taskName,mode,fileIdentity(QFileInfo(model)),p.value("track"),
+    QJsonArray receiptSettings{outputRevision,taskName,mode,fileIdentity(QFileInfo(model)),p.value("track"),
                             p.isSet("traditional"),p.isSet("vad-cpu") ? "cpu" : p.value("vad"),
-                            receiptFilePath(destination.directory),QJsonArray::fromStringList(sortedFormats)});
+                            receiptFilePath(destination.directory),QJsonArray::fromStringList(sortedFormats)};
+    // Receipts without VAD fields always represent the original 0.40 / 350 ms settings.
+    if (quality && (vadSettings.threshold != 0.40 || vadSettings.silenceMs != 350)) {
+        receiptSettings.append(vadSettings.threshold);
+        receiptSettings.append(vadSettings.silenceMs);
+    }
+    BatchReceipts receipts(receiptSettings);
     QHash<QString,QString> receiptPaths;
     int readFailures = 0;
     auto reportProbeErrors = [&] {
@@ -698,7 +714,8 @@ static int execute(QCommandLineParser &p) {
             for (const auto &f : ready) appendJob(target,f);
             return scanned;
         };
-        QStringList args{"--task",taskName,"--mode",mode,"--model",model,"--format",formats.join(','),"--threads",QString::number(plan.threads),"--vad",vad};
+        QStringList args{"--task",taskName,"--mode",mode,"--model",model,"--format",formats.join(','),"--threads",QString::number(plan.threads),"--vad",vad,
+                         "--vad-threshold",p.value("vad-threshold"),"--vad-silence-ms",p.value("vad-silence-ms")};
         if (!batch) args << "--track" << QString::number(selectTrack(files.first().audio,p.value("track"),false));
         else if (p.isSet("track")) args << "--track" << p.value("track");
         if (!destination.explicitPath.isEmpty()) args << "--output" << destination.explicitPath;
@@ -731,6 +748,7 @@ static int execute(QCommandLineParser &p) {
         return (result.failed || readFailures) ? 1 : 0;
     }
     Engine engine(model,device,task);
+    engine.vadSettings = vadSettings;
     engine.threads = plan.threads;
     engine.cpuFallback = automatic;
     if (device.index >= 0 && (vad=="vulkan" || (vad=="auto" && !device.integrated)))
@@ -819,6 +837,8 @@ int main(int argc, char **argv) {
     p.addOption({"threads","每個程序的 CPU 執行緒（預設自動）","count"});
     p.addOption({"vad","FireRedVAD 後端：auto、cpu 或 vulkan","backend","auto"});
     p.addOption({"device-key","使用 --devices 列出的裝置識別碼","key"});
+    p.addOption({"vad-threshold","FireRedVAD 語音門檻（0–1）","value",QString::number(FireRedVadSettings::defaultThreshold)});
+    p.addOption({"vad-silence-ms","FireRedVAD 分段靜音時長（10–2000 毫秒）","ms",QString::number(FireRedVadSettings::defaultSilenceMs)});
     QCommandLineOption poolWorker("pool-worker");
     poolWorker.setFlags(QCommandLineOption::HiddenFromHelp);
     p.addOption(poolWorker);

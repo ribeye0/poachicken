@@ -2,6 +2,7 @@
 #include "inputpaths.h"
 #include "updatecontrols.h"
 #include "hardware.h"
+#include "firered.h"
 #include "subtitles.h"
 #include <QTranslator>
 #include <QLibraryInfo>
@@ -19,6 +20,7 @@
 #include <QFormLayout>
 #include <QFontDatabase>
 #include <QSpinBox>
+#include <QDoubleSpinBox>
 #include <QSignalBlocker>
 #include <QThread>
 #include <QFrame>
@@ -37,6 +39,8 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSet>
 #include <QPlainTextEdit>
 #include <QSaveFile>
@@ -167,7 +171,18 @@ public:
         vad.setCurrentIndex(std::max(0,vad.findData(prefs.value("hardware/vad","auto"))));
         form->addRow(&threadLabel,&threadCount);
         form->addRow(&jobsLabel,&jobCount);
-        form->addRow(&vadLabel,&vad);
+        auto *vadRow = new QHBoxLayout;
+        vadRow->addWidget(&vad);
+        vadRow->addWidget(&vadOptions);
+        form->addRow(&vadLabel,vadRow);
+        vadLabel.setBuddy(&vad);
+        bool ok = false;
+        const double storedThreshold = prefs.value("vad/threshold").toDouble(&ok);
+        if (ok && storedThreshold >= 0 && storedThreshold <= 1) vadSettings.threshold = storedThreshold;
+        const int storedSilence = prefs.value("vad/silenceMs").toInt(&ok);
+        if (ok && storedSilence >= FireRedVadSettings::minSilenceMs && storedSilence <= FireRedVadSettings::maxSilenceMs)
+            vadSettings.silenceMs = storedSilence;
+        connect(&vadOptions,&QPushButton::clicked,this,&Window::editVadSettings);
         options->addLayout(form);
         hardwareInfo.setTextFormat(Qt::PlainText);
         hardwareInfo.setWordWrap(true);
@@ -418,7 +433,90 @@ private:
     QComboBox devices, vad;
     QSpinBox threadCount, jobCount;
     QLabel threadLabel, jobsLabel, vadLabel, hardwareInfo;
-    QPushButton resetHardware;
+    QPushButton resetHardware, vadOptions;
+    FireRedVadSettings vadSettings;
+    void editVadSettings() {
+        QDialog dialog(this);
+        dialog.setWindowTitle(ui("FireRedVAD 偵測參數"));
+        QVBoxLayout layout(&dialog);
+        layout.setContentsMargins(20,18,20,16);
+        layout.setSpacing(16);
+
+        QScrollArea scroll;
+        scroll.setFrameShape(QFrame::NoFrame);
+        scroll.setWidgetResizable(true);
+        scroll.setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        auto *fields = new QWidget;
+        auto *sections = new QVBoxLayout(fields);
+        sections->setContentsMargins(0,0,0,0);
+        sections->setSpacing(8);
+        auto addSetting = [&](const QString &name, QWidget *editor, const QString &description) {
+            auto *heading = new QHBoxLayout;
+            auto *label = new QLabel(name);
+            auto font = label->font();
+            font.setBold(true);
+            label->setFont(font);
+            label->setBuddy(editor);
+            heading->addWidget(label);
+            heading->addStretch();
+            heading->addWidget(editor);
+            sections->addLayout(heading);
+
+            auto *hint = new QLabel(description);
+            hint->setWordWrap(true);
+            editor->setAccessibleDescription(description);
+            sections->addWidget(hint);
+        };
+        QDoubleSpinBox threshold;
+        threshold.setRange(0.00,1.00);
+        threshold.setDecimals(2);
+        threshold.setSingleStep(0.01);
+        threshold.setValue(vadSettings.threshold);
+        addSetting(ui("語音門檻"),&threshold,ui("調低可偵測較小聲的台詞，也較容易把雜音算作語音。"));
+        sections->addSpacing(14);
+        QSpinBox silence;
+        silence.setRange(FireRedVadSettings::minSilenceMs,FireRedVadSettings::maxSilenceMs);
+        silence.setSingleStep(10);
+        silence.setSuffix(ui(" 毫秒"));
+        silence.setValue(vadSettings.silenceMs);
+        addSetting(ui("分段靜音時長"),&silence,ui("停頓達到這個時長才結束語音段。調高可讓短暫停頓留在同一段。"));
+        threshold.setMinimumWidth(silence.sizeHint().expandedTo(threshold.sizeHint()).width());
+        silence.setMinimumWidth(threshold.minimumWidth());
+        sections->addStretch();
+        scroll.setWidget(fields);
+        layout.addWidget(&scroll,1);
+        QDialogButtonBox buttons;
+        auto *reset = buttons.addButton(ui("還原預設值"),QDialogButtonBox::ResetRole);
+        buttons.addButton(ui("套用"),QDialogButtonBox::AcceptRole)->setDefault(true);
+        buttons.addButton(ui("取消"),QDialogButtonBox::RejectRole);
+        layout.addWidget(&buttons);
+
+        // Measure wrapped explanations at their opening width; keep the footer
+        // accessible by scrolling the fields on shorter displays.
+        const auto margins = layout.contentsMargins();
+        const int sideMargins = margins.left()+margins.right();
+        const auto available = screen()->availableGeometry().size();
+        const int minWidth = sideMargins + std::max(fields->minimumSizeHint().width(),buttons.minimumSizeHint().width());
+        dialog.setMinimumWidth(minWidth);
+        const int width = std::max(minWidth,std::min(available.width()-32,sideMargins+dialog.fontMetrics().height()*18));
+        const int height = sections->totalHeightForWidth(width-sideMargins) + margins.top()+margins.bottom()
+                         + layout.spacing()+buttons.sizeHint().height();
+        dialog.resize(width,std::min(height,available.height()-64));
+        connect(reset,&QPushButton::clicked,&dialog,[&] {
+            threshold.setValue(FireRedVadSettings::defaultThreshold);
+            silence.setValue(FireRedVadSettings::defaultSilenceMs);
+        });
+        connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        threshold.setFocus();
+        if (dialog.exec() != QDialog::Accepted) return;
+        if (threshold.value() == vadSettings.threshold && silence.value() == vadSettings.silenceMs) return;
+        vadSettings.threshold = threshold.value();
+        vadSettings.silenceMs = silence.value();
+        prefs.setValue("vad/threshold",vadSettings.threshold);
+        prefs.setValue("vad/silenceMs",vadSettings.silenceMs);
+        if (!outputs.isEmpty() || batchFinished) selectFiles(inputs);
+    }
     QList<Device> inventory;
     int logicalThreads = 1, actualThreads = 1, actualWorkers = 1;
     qint64 availableRam = -1;
@@ -663,6 +761,7 @@ private:
         threadLabel.setText(ui("每程序 CPU 執行緒"));
         jobsLabel.setText(ui("批次程序數上限"));
         vadLabel.setText(ui("FireRedVAD 運算裝置"));
+        vadOptions.setText(ui("偵測參數…"));
         jobCount.setSpecialValueText(ui("自動"));
         threadCount.setSpecialValueText(ui("自動"));
         vad.setItemText(0,ui("自動"));
@@ -803,6 +902,7 @@ private:
         threadCount.setEnabled(idle);
         jobCount.setEnabled(idle);
         vad.setEnabled(idle);
+        vadOptions.setEnabled(idle);
         precision.setEnabled(idle);
         storageLocation.setEnabled(idle);
         for (auto *box : formatBoxes) box->setEnabled(idle);
@@ -863,7 +963,9 @@ private:
             }
             if (threadCount.value()) args << "--threads" << QString::number(threadCount.value());
             if (jobCount.value()) args << "--jobs" << QString::number(jobCount.value());
-            args << "--mode" << defaultProcessingMode << "--vad" << vad.currentData().toString();
+            args << "--mode" << defaultProcessingMode << "--vad" << vad.currentData().toString()
+                 << "--vad-threshold" << QString::number(vadSettings.threshold,'f',2)
+                 << "--vad-silence-ms" << QString::number(vadSettings.silenceMs);
             if (useToolFolder()) args << "--output-dir" << outputFolder();
             if (!japanese() && traditional.isChecked()) args << "--traditional";
             if (batchInput()) {

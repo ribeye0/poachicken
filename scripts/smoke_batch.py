@@ -53,6 +53,7 @@ def main():
                    for e in events if e["event"] == "running")
         vad_events = [e for e in events if e["event"] == "vad"]
         assert len(vad_events) == 3
+        assert all(e["threshold"] == 0.30 and e["silence_ms"] == 350 for e in vad_events)
         assert all(e["backend"] in {"CPU FP32", "Vulkan FP16"} for e in vad_events)
         assert existing.read_bytes() == b"existing subtitles"
         expected = {existing, root / "參考.srt"}
@@ -96,7 +97,7 @@ def main():
                                             shared, *flags, albums], encoding="utf-8", stderr=subprocess.PIPE)
             return [json.loads(line) for line in rows.splitlines()]
 
-        again = batch()
+        again = batch("--vad-threshold", "0.30", "--vad-silence-ms", "350")
         assert again[-1]["reused"] == 2 and again[-1]["completed"] == 0
         assert not any(row["event"] == "decode" for row in again)
         reused = next(row for row in again if row["event"] == "batch-resume")
@@ -108,6 +109,12 @@ def main():
         assert edited.read_text(encoding="utf-8") == "手動校訂"
         assert (shared / "訪談 (3).vtt").is_file()
         assert batch("--redo")[-1]["completed"] == 2
+        custom = ["--vad-threshold", "0.25", "--vad-silence-ms", "600"]
+        changed = batch(*custom)
+        assert changed[-1]["completed"] == 2
+        detections = [e for e in changed if e["event"] == "vad"]
+        assert len(detections) == 2 and all(e["threshold"] == 0.25 and e["silence_ms"] == 600 for e in detections)
+        assert batch(*custom)[-1]["reused"] == 2
         # Selecting two individual files must not process their unselected sibling.
         first, second = [albums / name / "訪談.mp4" for name in ("A", "B")]
         shutil.copyfile(sample, albums / "A" / "未選.mp4")
