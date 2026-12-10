@@ -136,6 +136,8 @@ QList<Cue> reviewAdjacentTranslations(const QList<Cue> &cues, const QList<Speech
 QList<Cue> translateQuality(whisper_context *ctx, whisper_full_params params, const float *samples,
                             int count, const QList<SpeechSpan> &speech, const std::function<void()> &checkCancel,
                             const std::function<void(int)> &progress) {
+    // A translation's first timestamp may follow a long silence in any window.
+    if (params.translate) params.max_initial_ts = 0.0f;
     const int duration = count/16 + int(count%16!=0);
     const auto windows = quality::planWindows(speech,duration);
     params.progress_callback = nullptr; // Report file progress across primary and verification windows.

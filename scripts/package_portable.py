@@ -39,7 +39,8 @@ def check_windows_build_paths(package):
 
 # Fontconfig reads the host's font rules. Wayland clients also share a
 # process with the host's EGL driver, which can require newer client symbols.
-LINUX_DESKTOP_LIBS = {"libfontconfig.so.1", "libwayland-client.so.0"}
+# Prefer the host's desktop integration libraries and GPU driver loader.
+LINUX_DESKTOP_LIBS = {"libfontconfig.so.1", "libwayland-client.so.0", "libvulkan.so.1"}
 
 
 def set_linux_runpath(binary, lib_dir):
